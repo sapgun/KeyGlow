@@ -28,7 +28,7 @@ Disabling a key while it is held stops further auto-repeat. The matching key-up 
 
 ## Injected input
 
-KeyGlow filters injected events the same way as physical ones. It does not inject keystrokes.
+KeyGlow filters injected events the same way as physical ones. Remapping, macros, and layers inject keystrokes with `SendInput` (user mode, no driver). Injected keys never re-trigger a remap, never count toward the emergency shortcut, and still pass the injected-lane disable / Cat Lock checks. Injected input may not reach elevated apps (UIPI).
 
 ## Persistence
 
@@ -41,9 +41,8 @@ The keyboard hook is installed once at startup and removed at exit. Restarting t
 ## Next recommended improvements
 
 1. Per-device identification via Raw Input (`GetRawInputDeviceList` + device handle on `RAWINPUT`) — observation only; per-device *filtering* is a separate problem Raw Input cannot solve, see `docs/DEVICE-RESEARCH.md`
-2. ISO / JIS / HHKB / Alice layout packs
-3. Optional key remapping (in addition to enable/disable)
-4. Per-application profiles
-5. Custom layout importer
-6. HID product-name detection with manual override
-7. Media / consumer-page keys
+2. HHKB / Alice layout packs (in progress)
+3. HID product-name detection with manual override
+4. Media / consumer-page keys
+
+Done since v0.1: ISO / JIS layouts, custom layout importer, per-application profiles, key remapping, macros, layers, QMK / VIA import/export.
