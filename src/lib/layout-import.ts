@@ -4,7 +4,7 @@
 // sees the rejection reason before any IPC call. Keep the two in sync;
 // scripts/test-layout-import.mjs covers both sides with the same cases.
 import { isKnownKey } from "./keycodes";
-import { BUILTIN_LAYOUTS } from "./layouts";
+import { BUILTIN_LAYOUTS, getPackLayouts } from "./layouts";
 import type { KeyboardLayout } from "../types/keyboard";
 
 export const MAX_IMPORT_BYTES = 64 * 1024;
@@ -14,7 +14,12 @@ export const MAX_KEY_SIZE = 16;
 
 const DIMENSION_TOLERANCE = 0.01;
 const LAYOUT_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const BUILTIN_IDS = new Set(BUILTIN_LAYOUTS.map((l) => l.id));
+// Shipped layout ids (builtins + packs). Computed lazily per call, not
+// at module load, so the packs can register after this module is first
+// imported. The backend re-validates against the same id list.
+function reservedLayoutIds(): Set<string> {
+  return new Set([...BUILTIN_LAYOUTS, ...getPackLayouts()].map((l) => l.id));
+}
 
 const LAYOUT_FIELDS = new Set([
   "id",
@@ -66,7 +71,7 @@ export function validateImportedLayout(value: unknown): ImportValidationResult {
   if (typeof id !== "string" || !LAYOUT_ID_RE.test(id)) {
     return fail(`invalid layout id: ${JSON.stringify(id)}`);
   }
-  if (BUILTIN_IDS.has(id)) return fail(`layout id ${id} collides with a builtin layout`);
+  if (reservedLayoutIds().has(id)) return fail(`layout id ${id} collides with a builtin layout`);
   if (typeof name !== "string" || name.length === 0 || name.length > 128) {
     return fail("layout name must be 1-128 characters");
   }

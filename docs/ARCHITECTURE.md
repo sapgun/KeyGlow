@@ -520,6 +520,69 @@ Decisions and why:
   `scripts/validate-layouts.mjs` fails if any ANSI file's bytes
   change; the hashes are updated only deliberately, after review.
 
+## ADR: layout packs — HHKB, Alice, split (Ergodox)
+
+Builtin packs ship as generated JSON under `src/layouts/`
+(`scripts/generate-layouts.mjs`): HHKB (60 keys), Alice (66 keys),
+split / Ergodox EZ (76 keys). The Rust registry treats them as
+builtin ids (`layout_registry.rs`); the frontend registers them
+through `registerLayoutPack` (`src/lib/layout-packs.ts`, imported by
+`main.tsx` before the app renders) instead of `BUILTIN_LAYOUTS`, so
+the pack concept stays separate from the 5 ANSI + ISO + JIS
+builtins. Pack names use the i18n `layout.<id>.*` messages when they
+exist and fall back to the JSON strings otherwise. The importer
+refuses pack ids as collisions on both sides; the backend
+re-validates.
+
+Sources (all geometry and key order verified against QMK, not drawn
+from memory):
+
+- HHKB: QMK `keyboards/hhkb/ansi/info.json` (LAYOUT, 60 keys) and
+  its default keymap. The Deskthority wiki KLE raw data agrees,
+  except the bottom row starts at x=1.5 here (the KLE author wrote
+  1.55). No CapsLock key exists; ControlLeft sits in the Caps
+  position. The bottom row is 11u wide starting at x=1.5.
+- Alice: QMK `keyboards/tgr/alice/keyboard.json`
+  (LAYOUT_alice_split_bs, 66 keys) and its default keymap. Two
+  halves with a 2u centre gap and a 1u outer column at x=0 (Esc,
+  PageUp, PageDown). No F row, no dedicated arrow keys (arrows live
+  on the Fn layer). Split spacebar 2u + 2.75u.
+- Split: QMK `keyboards/ergodox_ez/info.json` (LAYOUT_ergodox, 76
+  keys) and its default keymap (LAYOUT_ergodox_pretty, same
+  positions). Two 7-column halves with a 2u gap, staggered columns
+  (fractional y), 1.5u-tall inner-column keys, thumb clusters.
+
+Decisions and why:
+
+- **One scan code, two physical keys: share the code.** Some boards
+  send the same scan code from two keys, and the hook cannot tell
+  them apart. Alice shares Backquote (GESC + GRV), KeyB (one per
+  half), Space (both spacebars), MetaLeft (one per side of the
+  spacebars). Split shares ArrowLeft, ArrowRight, Backspace, Quote,
+  ShiftLeft, and Fn. Both keys carry the same code in the JSON, so
+  disabling or glowing by code covers both — which is the correct
+  behavior, since pressing either key reports the same code. The
+  validators allow exactly these duplicates per layout
+  (`duplicateAllowed` in `scripts/validate-layouts.mjs`,
+  `shared_code` in `lib.rs::layouts_are_valid`); anything else is
+  still a duplicate error. The importer stays strict: it rejects
+  duplicate codes in custom layouts, so a user cannot import an
+  Alice-style JSON — builtin packs bypass the importer.
+- **Keys that send no HID code are Fn (unsupported).** Split has
+  five: TG(SYMB) x2, TT(SYMB), HYPR_T(KC_NO), MEH_T(KC_NO). Mod-tap
+  keys map to their tap key (CTL_T(KC_Z) -> KeyZ, LALT(KC_LSFT) ->
+  ShiftLeft, LT(SYMB,KC_GRV) -> Backquote, ALT_T(KC_APP) ->
+  ContextMenu). No new KeyCode was added; the 110-code catalog is
+  unchanged.
+- **Thumb clusters are unrotated rectangles.** The real Ergodox
+  rotates them about 30 degrees; this renderer draws plain
+  rectangles, so the rotation is dropped and the positions kept.
+  A real rotated render is a renderer change, not a layout change.
+- **The HHKB key above Enter is Delete.** That is the PFU hardware
+  default (DIP switch 3 swaps it with Backspace). QMK's default
+  keymap uses Backspace there instead, so the hook's scan/VK pair
+  for that key must be confirmed on real hardware (Test 26).
+
 ## ADR: device identification research (S7)
 
 Research only; no product code. Full findings in

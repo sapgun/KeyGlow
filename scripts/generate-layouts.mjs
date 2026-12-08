@@ -345,6 +345,228 @@ function jisMain(y0) {
   return keys;
 }
 
+// Packs: HHKB 60-key (Happy Hacking Keyboard Professional 2).
+// Geometry and key order follow QMK keyboards/hhkb/ansi/info.json
+// (LAYOUT, 60 keys) and its default keymap; the Deskthority wiki KLE
+// raw data agrees except the bottom row starts at x=1.5 here (the KLE
+// author wrote 1.55). Row 0 is 15 x 1u keys: Esc, digits, -, =, the
+// split-backspace Backslash, and Backquote at the far right. Row 1
+// ends with a 1.5u key above Enter; row 2 puts ControlLeft where Caps
+// Lock sits on ANSI (there is no CapsLock key at all); row 3 ends with
+// the Fn key (MO(HHKB) in QMK, unsupported here); the bottom row is
+// only 11u wide starting at x=1.5: Alt, Meta, 6u Space, Meta, Alt.
+// Assumption (physical check, Test 26): the key above Enter is mapped
+// to Delete, the PFU hardware default (DIP switch 3 swaps it with
+// Backspace). QMK's default keymap uses Backspace there instead, so
+// the hook's scan/VK pair for that key must be confirmed on real
+// hardware. The two diamond keys are MetaLeft/MetaRight, labelled ◇.
+function hhkbMain() {
+  const keys = [];
+  keys.push(key("Escape", 0, 0));
+  keys.push(...rowKeys(DIGITS, 1, 0));
+  keys.push(key("Minus", 11, 0));
+  keys.push(key("Equal", 12, 0));
+  keys.push(key("Backslash", 13, 0));
+  keys.push(key("Backquote", 14, 0));
+
+  keys.push(key("Tab", 0, 1, 1.5));
+  keys.push(...rowKeys(LETTERS_Q, 1.5, 1));
+  keys.push(key("BracketLeft", 11.5, 1));
+  keys.push(key("BracketRight", 12.5, 1));
+  keys.push(key("Delete", 13.5, 1, 1.5));
+
+  keys.push(key("ControlLeft", 0, 2, 1.75));
+  keys.push(...rowKeys(LETTERS_A, 1.75, 2));
+  keys.push(key("Semicolon", 10.75, 2));
+  keys.push(key("Quote", 11.75, 2));
+  keys.push(key("Enter", 12.75, 2, 2.25));
+
+  keys.push(key("ShiftLeft", 0, 3, 2.25));
+  keys.push(...rowKeys(LETTERS_Z, 2.25, 3));
+  keys.push(key("Comma", 9.25, 3));
+  keys.push(key("Period", 10.25, 3));
+  keys.push(key("Slash", 11.25, 3));
+  keys.push(key("ShiftRight", 12.25, 3, 1.75));
+  keys.push(key("Fn", 14, 3));
+
+  keys.push(key("AltLeft", 1.5, 4));
+  keys.push(key("MetaLeft", 2.5, 4, 1.5, 1, { label: "◇" }));
+  keys.push(key("Space", 4, 4, 6));
+  keys.push(key("MetaRight", 10, 4, 1.5, 1, { label: "◇" }));
+  keys.push(key("AltRight", 11.5, 4));
+  return keys;
+}
+
+// Packs: TGR Alice, split-backspace variant, 66 keys.
+// Geometry and key order follow QMK keyboards/tgr/alice/keyboard.json
+// (LAYOUT_alice_split_bs) and its default keymap. The board is two
+// halves with a 2u centre gap and a 1u outer column at x=0 (Esc,
+// PageUp, PageDown). There is no F row and no dedicated arrow keys
+// (arrows live on the Fn layer, MO(1) at the far right of the Z row,
+// mapped to Fn here). The split spacebar is 2u (left) + 2.75u (right).
+// Shared codes: the hardware sends one scan code from two physical
+// keys, so four codes appear twice and the hook cannot tell the two
+// apart — Backquote (GESC next to Esc + GRV at the end of the number
+// row), KeyB (one on each half), Space (both spacebars), MetaLeft
+// (one on each side of the spacebars). Disabling or glowing by code
+// covers both keys; see the duplicate allowlist in
+// scripts/validate-layouts.mjs and lib.rs::layouts_are_valid.
+function aliceMain() {
+  const keys = [];
+  // Number row: Esc, Backquote (GESC), digits, Minus, Equal,
+  // Backquote (GRV), Backslash. Centre gap between 6 and 7.
+  keys.push(key("Escape", 0, 0));
+  keys.push(key("Backquote", 1.25, 0));
+  keys.push(...rowKeys(DIGITS.slice(0, 6), 2.25, 0));
+  keys.push(...rowKeys(DIGITS.slice(6), 10.25, 0));
+  keys.push(key("Minus", 14.25, 0));
+  keys.push(key("Equal", 15.25, 0));
+  keys.push(key("Backquote", 16.25, 0));
+  keys.push(key("Backslash", 17.25, 0));
+  // Q row: PageUp (outer column), Tab, letters, brackets, Backspace.
+  keys.push(key("PageUp", 0, 1));
+  keys.push(key("Tab", 1.25, 1, 1.5));
+  keys.push(...rowKeys(LETTERS_Q.slice(0, 5), 2.75, 1));
+  keys.push(...rowKeys(LETTERS_Q.slice(5), 9.75, 1));
+  keys.push(key("BracketLeft", 14.75, 1));
+  keys.push(key("BracketRight", 15.75, 1));
+  keys.push(key("Backspace", 16.75, 1, 1.5));
+  // A row: PageDown (outer column), Control, letters, ;, ', Enter.
+  keys.push(key("PageDown", 0, 2));
+  keys.push(key("ControlLeft", 1.25, 2, 1.75));
+  keys.push(...rowKeys(LETTERS_A.slice(0, 5), 3, 2));
+  keys.push(...rowKeys(LETTERS_A.slice(5), 10, 2));
+  keys.push(key("Semicolon", 14, 2));
+  keys.push(key("Quote", 15, 2));
+  keys.push(key("Enter", 16, 2, 2.25));
+  // Z row: Shift, letters with a B on each half, ,, ., /, Shift, Fn.
+  keys.push(key("ShiftLeft", 1.25, 3, 2.25));
+  keys.push(key("KeyZ", 3.5, 3));
+  keys.push(key("KeyX", 4.5, 3));
+  keys.push(key("KeyC", 5.5, 3));
+  keys.push(key("KeyV", 6.5, 3));
+  keys.push(key("KeyB", 7.5, 3));
+  keys.push(key("KeyB", 9.5, 3));
+  keys.push(key("KeyN", 10.5, 3));
+  keys.push(key("KeyM", 11.5, 3));
+  keys.push(key("Comma", 12.5, 3));
+  keys.push(key("Period", 13.5, 3));
+  keys.push(key("Slash", 14.5, 3));
+  keys.push(key("ShiftRight", 15.5, 3, 1.75));
+  keys.push(key("Fn", 17.25, 3));
+  // Bottom row: Meta, Alt, Space, Meta, Space, Alt, Control.
+  // Gaps at 2.75-4.25 and 13.75-16.75 are real (empty plate space).
+  keys.push(key("MetaLeft", 1.25, 4, 1.5));
+  keys.push(key("AltLeft", 4.25, 4, 1.5));
+  keys.push(key("Space", 5.75, 4, 2));
+  keys.push(key("MetaLeft", 7.75, 4, 1.25));
+  keys.push(key("Space", 9.5, 4, 2.75));
+  keys.push(key("AltRight", 12.25, 4, 1.5));
+  keys.push(key("ControlRight", 16.75, 4, 1.5));
+  return keys;
+}
+
+// Packs: Ergodox EZ, 76 keys (the "split" pack: two fully separate
+// halves with thumb clusters).
+// Geometry follows QMK keyboards/ergodox_ez/info.json
+// (LAYOUT_ergodox, 76 keys); key order follows its default keymap
+// (LAYOUT_ergodox_pretty, same positions). The halves are 7 columns
+// wide with a 2u gap between them; columns are staggered (fractional
+// y offsets) and the innermost column keys are 1.5u tall. Thumb
+// clusters are drawn as unrotated rectangles: the real board rotates
+// them about 30 degrees, which this renderer cannot draw.
+// Keys that send no HID code in the default map are Fn (unsupported):
+// TG(SYMB) x2, TT(SYMB), HYPR_T(KC_NO), MEH_T(KC_NO). Mod-tap keys
+// map to their tap key (CTL_T(KC_Z) -> KeyZ, LALT(KC_LSFT) ->
+// ShiftLeft, and so on). Shared codes (one scan code, two physical
+// keys): ArrowLeft, ArrowRight, Backspace, Quote, ShiftLeft, Fn —
+// see the duplicate allowlist in scripts/validate-layouts.mjs and
+// lib.rs::layouts_are_valid.
+function splitMain() {
+  const keys = [];
+  // Left half, rows 0-4 (QMK base order: all left rows, then right).
+  keys.push(key("Equal", 0, 0.375, 1.5));
+  keys.push(key("Digit1", 1.5, 0.375));
+  keys.push(key("Digit2", 2.5, 0.125));
+  keys.push(key("Digit3", 3.5, 0));
+  keys.push(key("Digit4", 4.5, 0.125));
+  keys.push(key("Digit5", 5.5, 0.25));
+  keys.push(key("ArrowLeft", 6.5, 0.25));
+  keys.push(key("Delete", 0, 1.375, 1.5));
+  keys.push(key("KeyQ", 1.5, 1.375));
+  keys.push(key("KeyW", 2.5, 1.125));
+  keys.push(key("KeyE", 3.5, 1));
+  keys.push(key("KeyR", 4.5, 1.125));
+  keys.push(key("KeyT", 5.5, 1.25));
+  keys.push(key("Fn", 6.5, 1.25, 1, 1.5));
+  keys.push(key("Backspace", 0, 2.375, 1.5));
+  keys.push(key("KeyA", 1.5, 2.375));
+  keys.push(key("KeyS", 2.5, 2.125));
+  keys.push(key("KeyD", 3.5, 2));
+  keys.push(key("KeyF", 4.5, 2.125));
+  keys.push(key("KeyG", 5.5, 2.25));
+  keys.push(key("ShiftLeft", 0, 3.375, 1.5));
+  keys.push(key("KeyZ", 1.5, 3.375));
+  keys.push(key("KeyX", 2.5, 3.125));
+  keys.push(key("KeyC", 3.5, 3));
+  keys.push(key("KeyV", 4.5, 3.125));
+  keys.push(key("KeyB", 5.5, 3.25));
+  keys.push(key("Fn", 6.5, 2.75, 1, 1.5));
+  keys.push(key("Backquote", 0.5, 4.375));
+  keys.push(key("Quote", 1.5, 4.375));
+  keys.push(key("ShiftLeft", 2.5, 4.125));
+  keys.push(key("ArrowLeft", 3.5, 4));
+  keys.push(key("ArrowRight", 4.5, 4.125));
+  // Left thumb cluster.
+  keys.push(key("ContextMenu", 6, 5));
+  keys.push(key("MetaLeft", 7, 5));
+  keys.push(key("Home", 7, 6));
+  keys.push(key("Space", 5, 6, 1, 2));
+  keys.push(key("Backspace", 6, 6, 1, 2));
+  keys.push(key("End", 7, 7));
+  // Right half, rows 0-4.
+  keys.push(key("ArrowRight", 9.5, 0.25));
+  keys.push(key("Digit6", 10.5, 0.25));
+  keys.push(key("Digit7", 11.5, 0.125));
+  keys.push(key("Digit8", 12.5, 0));
+  keys.push(key("Digit9", 13.5, 0.125));
+  keys.push(key("Digit0", 14.5, 0.375));
+  keys.push(key("Minus", 15.5, 0.375, 1.5));
+  keys.push(key("Fn", 9.5, 1.25, 1, 1.5));
+  keys.push(key("KeyY", 10.5, 1.25));
+  keys.push(key("KeyU", 11.5, 1.125));
+  keys.push(key("KeyI", 12.5, 1));
+  keys.push(key("KeyO", 13.5, 1.125));
+  keys.push(key("KeyP", 14.5, 1.375));
+  keys.push(key("Backslash", 15.5, 1.375, 1.5));
+  keys.push(key("KeyH", 10.5, 2.25));
+  keys.push(key("KeyJ", 11.5, 2.125));
+  keys.push(key("KeyK", 12.5, 2));
+  keys.push(key("KeyL", 13.5, 2.125));
+  keys.push(key("Semicolon", 14.5, 2.375));
+  keys.push(key("Quote", 15.5, 2.375, 1.5));
+  keys.push(key("Fn", 9.5, 2.75, 1, 1.5));
+  keys.push(key("KeyN", 10.5, 3.25));
+  keys.push(key("KeyM", 11.5, 3.125));
+  keys.push(key("Comma", 12.5, 3));
+  keys.push(key("Period", 13.5, 3.125));
+  keys.push(key("Slash", 14.5, 3.375));
+  keys.push(key("ShiftRight", 15.5, 3.375, 1.5));
+  keys.push(key("ArrowUp", 11.5, 4.125));
+  keys.push(key("ArrowDown", 12.5, 4));
+  keys.push(key("BracketLeft", 13.5, 4.125));
+  keys.push(key("BracketRight", 14.5, 4.375));
+  keys.push(key("Fn", 15.5, 4.375, 1.5));
+  // Right thumb cluster.
+  keys.push(key("AltLeft", 9, 5));
+  keys.push(key("Escape", 10, 5));
+  keys.push(key("PageUp", 9, 6));
+  keys.push(key("PageDown", 9, 7));
+  keys.push(key("Tab", 10, 6, 1, 2));
+  keys.push(key("Enter", 11, 6, 1, 2));
+  return keys;
+}
+
 function fRowStandard() {
   const keys = [key("Escape", 0, 0)];
   ["F1", "F2", "F3", "F4"].forEach((c, i) => keys.push(key(c, 2 + i, 0)));
@@ -589,7 +811,25 @@ function compact60() {
   });
 }
 
-const layouts = [full, tkl, compact75(), compact65(), compact60(), fullIso, fullJis];
+// Packs: HHKB 60-key (Happy Hacking Keyboard Professional 2).
+const hhkb = layout("hhkb", "HHKB 스타일 키보드", "60", hhkbMain(), {
+  hint: "60키 · Caps 자리에 Control",
+  description: "해피 해킹 스타일 60키 배열 · 스플릿 백스페이스, Enter 위 Delete, Fn 레이어",
+});
+
+// Packs: TGR Alice, split-backspace variant, 66 keys.
+const alice = layout("alice", "Alice 스타일 키보드", "65", aliceMain(), {
+  hint: "66키 · 스플릿 인체공학",
+  description: "Alice 스타일 스플릿 인체공학 배열 · B 키 2개와 스페이스바 2개",
+});
+
+// Packs: Ergodox EZ, 76 keys (the "split" pack).
+const split = layout("split", "스플릿 키보드", "split", splitMain(), {
+  hint: "76키 · 좌우 분리",
+  description: "Ergodox 스타일 스플릿 키보드 · 좌우 분리형과 엄지 클러스터",
+});
+
+const layouts = [full, tkl, compact75(), compact65(), compact60(), fullIso, fullJis, hhkb, alice, split];
 
 for (const l of layouts) {
   const file = join(outDir, `${l.id}.json`);

@@ -514,12 +514,17 @@ mod layout_tests {
             for key in &layout.keys {
                 assert!(key.w > 0.0 && key.h > 0.0, "{} has non-positive size", key.code);
                 assert!(key.x >= 0.0 && key.y >= 0.0, "{} has negative origin", key.code);
-                assert!(
-                    codes.insert(key.code.clone()),
-                    "duplicate {} in {}",
-                    key.code,
-                    layout.id
-                );
+                if !codes.insert(key.code.clone()) {
+                    // Packs: a few codes are shared by two physical keys
+                    // because the hardware sends one scan code from both
+                    // (see scripts/validate-layouts.mjs duplicateAllowed).
+                    assert!(
+                        shared_code(&layout.id, &key.code),
+                        "duplicate {} in {}",
+                        key.code,
+                        layout.id
+                    );
+                }
                 if !key.unsupported {
                     assert!(
                         KeyCode::from_id(&key.code).is_some(),
@@ -530,8 +535,8 @@ mod layout_tests {
                 }
             }
         }
-        assert_eq!(found, 7, "expected seven layout files");
-        // S6: 5 ANSI + ISO + JIS.
+        assert_eq!(found, 10, "expected ten layout files");
+        // S6: 5 ANSI + ISO + JIS. Packs: HHKB, Alice, split.
         for id in [
             "fullsize-ansi",
             "tkl-ansi",
@@ -540,8 +545,25 @@ mod layout_tests {
             "60-ansi",
             "fullsize-iso",
             "fullsize-jis",
+            "hhkb",
+            "alice",
+            "split",
         ] {
             assert!(ids.contains(id), "missing layout {id}");
+        }
+    }
+
+    /// Codes two physical keys share in one pack layout (one scan code
+    /// from both keys; the hook cannot tell them apart). Must match
+    /// `duplicateAllowed` in scripts/validate-layouts.mjs.
+    fn shared_code(layout_id: &str, code: &str) -> bool {
+        match layout_id {
+            "alice" => matches!(code, "Backquote" | "KeyB" | "Space" | "MetaLeft"),
+            "split" => matches!(
+                code,
+                "ArrowLeft" | "ArrowRight" | "Backspace" | "Quote" | "ShiftLeft" | "Fn"
+            ),
+            _ => false,
         }
     }
 }

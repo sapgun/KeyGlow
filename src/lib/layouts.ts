@@ -28,9 +28,13 @@ export const LAYOUTS: KeyboardLayout[] = BUILTIN_LAYOUTS;
 
 export type LayoutSource = "builtin" | "pack" | "custom" | "unknown";
 
-// S6: layout packs (HHKB, Alice, split) register here later. A pack is
-// just more builtin layouts: registerLayoutPack validates the ids and
-// appends them. No other code needs to change.
+// Packs: HHKB, Alice, split. A pack is just more builtin layouts:
+// the JSON files ship under src/layouts/ and register here through
+// registerLayoutPack (called by src/lib/layout-packs.ts, imported by
+// main.tsx before the app renders). No other code needs to change.
+// Pack names/hints/descriptions come from the i18n messages when a
+// `layout.<id>.*` message exists, and fall back to the JSON strings
+// otherwise, so a future pack works even without messages.
 const packs: KeyboardLayout[][] = [];
 
 export function registerLayoutPack(layouts: KeyboardLayout[]): void {
@@ -42,6 +46,10 @@ export function registerLayoutPack(layouts: KeyboardLayout[]): void {
     known.add(layout.id);
   }
   packs.push([...layouts]);
+}
+
+export function getPackLayouts(): KeyboardLayout[] {
+  return packs.flat();
 }
 
 let customLayouts: KeyboardLayout[] = [];
@@ -73,9 +81,19 @@ export function isBuiltinLayoutId(id: string): boolean {
   return BUILTIN_LAYOUTS.some((l) => l.id === id);
 }
 
+/** The i18n message for a pack layout field, or null when no message exists. */
+function packMessage(id: string, field: "name" | "hint" | "description", locale: Locale): string | null {
+  const key = `layout.${id}.${field}` as MessageKey;
+  const text = t(locale, key);
+  return text === key ? null : text;
+}
+
 export function layoutName(id: string, locale: Locale): string {
   const source = layoutSource(id);
-  if (source === "custom" || source === "pack") {
+  if (source === "pack") {
+    return packMessage(id, "name", locale) ?? getLayout(id).name;
+  }
+  if (source === "custom") {
     return getLayout(id).name;
   }
   return t(locale, `layout.${id}.name` as MessageKey);
@@ -83,7 +101,10 @@ export function layoutName(id: string, locale: Locale): string {
 
 export function layoutHint(id: string, locale: Locale): string {
   const source = layoutSource(id);
-  if (source === "custom" || source === "pack") {
+  if (source === "pack") {
+    return packMessage(id, "hint", locale) ?? getLayout(id).hint ?? "";
+  }
+  if (source === "custom") {
     return getLayout(id).hint ?? "";
   }
   return t(locale, `layout.${id}.hint` as MessageKey);
@@ -91,7 +112,10 @@ export function layoutHint(id: string, locale: Locale): string {
 
 export function layoutDescription(id: string, locale: Locale): string {
   const source = layoutSource(id);
-  if (source === "custom" || source === "pack") {
+  if (source === "pack") {
+    return packMessage(id, "description", locale) ?? getLayout(id).description ?? "";
+  }
+  if (source === "custom") {
     return getLayout(id).description ?? "";
   }
   return t(locale, `layout.${id}.description` as MessageKey);
