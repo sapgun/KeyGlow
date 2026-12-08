@@ -7,6 +7,7 @@ import type {
   AutoSwitchedPayload,
   CatLockPayload,
   EmergencyPayload,
+  EmergencyShortcutConfig,
   HookStatusPayload,
   KeyboardLayout,
   LayerDef,
@@ -38,6 +39,10 @@ export function enableAllKeys() {
 
 export function setCatLock(locked: boolean) {
   return invoke<CatLockPayload>("set_cat_lock", { locked });
+}
+
+export function setEmergencyShortcut(shortcut: EmergencyShortcutConfig) {
+  return invoke<AppSnapshot>("set_emergency_shortcut", { shortcut });
 }
 
 export function selectLayout(id: string) {
