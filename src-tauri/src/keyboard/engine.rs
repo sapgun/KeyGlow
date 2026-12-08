@@ -1554,6 +1554,8 @@ mod tests {
             HookDecision::Consume
         );
         let _ = up(&mut engine, KeyCode::KeyW);
+    }
+
     // ---- Configurable emergency shortcut (#17) ----
     // The chord is the configured binding, or the hardcoded
     // Ctrl+Shift+F12 backup. `process` takes the S9 shared clock
