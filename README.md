@@ -82,6 +82,8 @@ The UI intentionally uses familiar keyboard-type names instead of enthusiast per
 
 Internally, these remain data-driven layout definitions such as `fullsize-ansi`, `tkl-ansi`, `75-ansi`, `65-ansi`, and `60-ansi`, so additional keyboard types can be added without rebuilding the renderer. The HHKB, Alice, and split layouts ship as layout packs (`hhkb`, `alice`, `split`) registered through `registerLayoutPack`.
 
+A custom layout can be imported from a validated JSON file (up to 64 KiB, 120 keys) and previewed before applying. Imported layouts are marked "imported" in the layout list.
+
 ### Profiles
 
 Keep separate key states for different situations.
@@ -93,19 +95,37 @@ Keep separate key states for different situations.
 
 Profiles can be created, duplicated, renamed, reset, and persisted across restarts.
 
+### Per-app profiles
+
+KeyGlow can switch the effective profile automatically when the foreground app changes. Add a rule that maps an app's executable to a profile; the foreground is checked every 50 ms with a 200 ms debounce, and rules match the executable path (never the window title).
+
+Priority: Cat Lock > post-emergency pause > manual selection > app rule > Default. A manual selection survives foreground changes; use "Resume automatic switching" to go back to automatic switching. Switches never write `settings.json` — the persisted profile stays the one you picked by hand.
+
+### Key remapping
+
+Remap one key to another, per profile. The replacement is injected with `SendInput` in user mode — no driver, no admin rights, no registry change. Injected keys never remap again, so chains cannot loop, and a failed injection forwards the original physical key. The emergency shortcut and Cat Lock always win over a remap.
+
+### Macros and layers
+
+A macro is a sequence of key down/up steps with a delay before each step: up to 16 macros per profile, 64 steps per macro, 5,000 ms per step, 30,000 ms per run. Pressing the trigger again during a run is ignored; other keys keep working. Esc (or a chosen cancel key) stops a run immediately and releases any held step keys.
+
+Layers replace the base keymap while active. A layer switch key works in hold mode (active while held) or toggle mode (toggles on press); the switch key itself is consumed.
+
+### QMK / VIA import and export
+
+Import a QMK `keymap.json` or VIA JSON file into a profile (base keymap and layers; macros are not imported), and export a profile back out. Flashing firmware to a keyboard is out of scope — KeyGlow controls keys on Windows, it does not write firmware.
+
 ### 🐈 Cat Lock
 
 A small but practical feature: if a cat, child, cleaning cloth, or anything else lands on the keyboard, Cat Lock blocks every key immediately.
 
-Unlock with the Cat button or the emergency shortcut:
-
-```text
-Ctrl + Shift + F12
-```
+Unlock with the Cat button or your emergency shortcut (configurable; `Ctrl + Shift + F12` by default).
 
 ### Emergency unlock
 
 `Ctrl + Shift + F12` cannot be disabled by a normal profile. It immediately re-enables all keys and switches back to the Default profile.
+
+You can change the shortcut in Settings: pick at least two of Ctrl / Shift / Alt plus a main key (for example `Ctrl + Shift + U` if your keyboard has no working F12). `Ctrl + Shift + F12` always stays available as a fallback.
 
 ### System tray
 
@@ -240,6 +260,7 @@ Settings are stored locally, typically at:
 KeyGlow intentionally stays in normal user mode.
 
 - Filtering currently applies globally to the Windows session, not independently per physical keyboard.
+- Key remapping, macros, and layers inject keystrokes with `SendInput` (user mode, no driver). Injected keys may not reach elevated apps (UIPI), and they never re-trigger a remap or count toward the emergency shortcut.
 - `Ctrl + Alt + Delete` and Secure Attention Sequence behavior remain protected by Windows.
 - `Fn` is firmware-controlled on most keyboards and usually cannot be intercepted as a normal Windows key.
 - If KeyGlow exits or crashes, its hook disappears and normal keyboard behavior returns.
@@ -254,14 +275,9 @@ More details: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 
 ## Roadmap
 
-Possible next steps after the Windows v0.1 foundation is stable:
+What is still ahead:
 
-- Per-application profiles
-- Raw Input / per-device keyboard distinction
-- Importable custom layouts
-- Key remapping
-- Macro and layer support
-- Optional QMK / VIA integrations
+- Device observer (Raw Input): research is done — per-device blocking is impossible without a driver, so it is not promised. An observation-only view of which keyboard produced input is still to be built.
 
 ## Contributing
 
