@@ -1,3 +1,4 @@
+pub mod devices;
 pub mod engine;
 pub mod hook;
 pub mod hook_lifecycle;

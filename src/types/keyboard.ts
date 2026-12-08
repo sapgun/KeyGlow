@@ -234,3 +234,42 @@ export interface AutoSwitchedPayload {
   safetyEpoch: number;
   runtimeRevision: number;
 }
+
+/**
+ * One observed keyboard (S7). `id` is the device interface path — the
+ * only stable identity. Display only: identification, never blocking.
+ */
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  vendorId: number | null;
+  productId: number | null;
+  keysTotal: number | null;
+  hasInput: boolean;
+  lastKey: string | null;
+  lastSeenMs: number | null;
+}
+
+/** Observed keyboards (S7), with the P3 ordering stamp. */
+export interface DeviceSnapshot {
+  devices: DeviceInfo[];
+  available: boolean;
+  error: string | null;
+  safetyEpoch: number;
+  runtimeRevision: number;
+}
+
+/** One attributed key press (S7): which keyboard produced it. */
+export interface DeviceInputPayload {
+  deviceId: string;
+  key: string;
+  lastSeenMs: number;
+  safetyEpoch: number;
+  runtimeRevision: number;
+}
+
+/** Device observer health (S7). Emitted once when it dies or cannot start. */
+export interface DeviceStatusPayload {
+  available: boolean;
+  error: string | null;
+}

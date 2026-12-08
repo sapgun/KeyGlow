@@ -754,6 +754,61 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   }
 }
 
+// ---------------------------------------------------------------- T14
+// S7: device observation. Hydrate pulls the device list; list/input
+// events go through the P3 ordering gate; observer death is monotonic.
+{
+  const useAppStore = await freshStore();
+  __resetInvoke();
+  const devA = { id: "\\\\?\\HID#VID_046D&PID_C33B#1", name: "Logitech Keyboard", vendorId: 0x046d, productId: 0xc33b, keysTotal: 104, hasInput: false, lastKey: null, lastSeenMs: null };
+  const devB = { id: "\\\\?\\HID#VID_05AC&PID_024F#2", name: "Apple Keyboard", vendorId: 0x05ac, productId: 0x024f, keysTotal: 78, hasInput: true, lastKey: "KeyA", lastSeenMs: 50 };
+  const devSnap = (over = {}) => ({ devices: [devA, devB], available: true, error: null, safetyEpoch: 0, runtimeRevision: 2, ...over });
+  __mockInvoke("get_app_state", () => snap({ runtimeRevision: 1 }));
+  __mockInvoke("get_devices", () => devSnap());
+  await useAppStore.getState().hydrate();
+  const s = useAppStore.getState();
+  check("T14 hydrate pulls the device list", s.devices.length === 2);
+  check("T14 hydrate marks the observer available", s.devicesAvailable === true);
+  check("T14 hydrate keeps attribution from the snapshot", s.devices[1].lastKey === "KeyA");
+
+  // Stale list dropped, fresh list applied (P3 gate).
+  s.applyDevices(devSnap({ devices: [], runtimeRevision: 1 }));
+  check("T14 stale device list dropped", useAppStore.getState().devices.length === 2);
+  s.applyDevices(devSnap({ devices: [devA], runtimeRevision: 3 }));
+  check("T14 fresh device list applies", useAppStore.getState().devices.length === 1);
+
+  // Attributed press updates only its own row.
+  const st = useAppStore.getState();
+  st.applyDeviceInput({ deviceId: devA.id, key: "KeyB", lastSeenMs: 120, safetyEpoch: 0, runtimeRevision: 4 });
+  const row = useAppStore.getState().devices[0];
+  check("T14 attributed press marks the row", row.hasInput && row.lastKey === "KeyB" && row.lastSeenMs === 120);
+  st.applyDeviceInput({ deviceId: "gone", key: "KeyC", lastSeenMs: 130, safetyEpoch: 0, runtimeRevision: 5 });
+  check("T14 press for an unknown device changes nothing", useAppStore.getState().devices.length === 1 && useAppStore.getState().devices[0].lastKey === "KeyB");
+  st.applyDeviceInput({ deviceId: devA.id, key: "KeyD", lastSeenMs: 140, safetyEpoch: 0, runtimeRevision: 4 });
+  check("T14 stale press dropped", useAppStore.getState().devices[0].lastKey === "KeyB");
+
+  // Observer death is monotonic: it never revives.
+  st.setDeviceStatus(false, "observer died");
+  check("T14 observer death marks unavailable", useAppStore.getState().devicesAvailable === false && useAppStore.getState().deviceError === "observer died");
+  st.setDeviceStatus(true, null);
+  check("T14 dead observer never revives", useAppStore.getState().devicesAvailable === false);
+
+  // Listener plumbing: malformed native payloads are dropped.
+  const tauri = await import(`../src/lib/tauri.ts?case=devices`);
+  let seen = null;
+  await tauri.onDevicesChanged((p) => { seen = p; });
+  __fire("device:list-changed", devSnap({ runtimeRevision: 6 }));
+  check("T14 well-formed list event reaches the handler", seen !== null && seen.devices.length === 2);
+  __fire("device:list-changed", { devices: [{ id: 1 }], available: true, error: null, safetyEpoch: 0, runtimeRevision: 7 });
+  check("T14 malformed list event dropped", seen.runtimeRevision === 6);
+  let input = null;
+  await tauri.onDeviceInput((p) => { input = p; });
+  __fire("device:input", { deviceId: devA.id, key: "KeyE", lastSeenMs: 150, safetyEpoch: 0, runtimeRevision: 8 });
+  check("T14 well-formed input event reaches the handler", input !== null && input.key === "KeyE");
+  __fire("device:input", { deviceId: devA.id, key: "KeyF" });
+  check("T14 malformed input event dropped", input.key === "KeyE");
+}
+
 console.log(`\n${passed} assertions passed`);
 // The store arms 8s stale-check timers (PRESS_STALE_CHECK_MS); they keep
 // the event loop alive long after the tests finish. Exit explicitly.

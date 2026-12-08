@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[cfg(windows)]
 mod windows;
 
+pub mod device_observer;
 pub mod foreground;
 
 pub struct ControllerStart {

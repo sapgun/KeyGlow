@@ -416,10 +416,13 @@ Physical (needs the rig + real ISO/JIS keyboards):
 
 ## Test 23 — Device identification via Raw Input (S7)
 
-Research only so far (`docs/DEVICE-RESEARCH.md`): no observer code
-exists yet. The automated checks below apply once an observer is
-built; the physical checks settle the open questions in the research
-doc. Nothing here is verified yet.
+Implemented (PR `codex/s7-device-observer`): the observer thread,
+`get_devices` command, and Devices panel are in place; the store
+contract (T14 in `scripts/test-store-contract.mjs`) and the pure
+device-state unit tests (`devices.rs`, 7 tests) pass locally. The
+Windows-only runtime behaviour below is verified by Windows CI
+(compiles) only — the automated checks settle on a real Windows
+machine, and the physical checks are all still unverified.
 
 Automated (once the observer exists):
 

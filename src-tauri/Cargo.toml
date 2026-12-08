@@ -28,6 +28,16 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Threading",
     # S8: SendInput / GetAsyncKeyState for key remapping (ADR §2, D4).
     "Win32_UI_Input_KeyboardAndMouse",
+    # S7: Raw Input enumeration + per-device WM_INPUT (docs/DEVICE-RESEARCH.md).
+    "Win32_UI_Input",
+    # S7: HidD_GetManufacturerString / HidD_GetProductString for friendly names.
+    "Win32_Devices_HumanInterfaceDevice",
+    # S7: CreateFileW to open a device for its HID strings.
+    # (CreateFileW itself is gated on Win32_Security.)
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    # S7: GetModuleHandleW for the observer window class.
+    "Win32_System_LibraryLoader",
 ] }
 
 [profile.release]

@@ -585,7 +585,13 @@ Decisions and why:
 
 ## ADR: device identification research (S7)
 
-Research only; no product code. Full findings in
+Implemented (PR `codex/s7-device-observer`): `keyboard/devices.rs`
+(device list state + VID/PID parsing), `platform/device_observer.rs`
+(observer thread + message-only window + HID name lookup),
+`commands/keyboard.rs` (`get_devices`, `device:list-changed`,
+`device:key-pressed`, `device:status-changed`), `components/DevicesPanel.tsx`.
+Observation only — it identifies keyboards and attributes presses;
+it never blocks input. Full research findings in
 `docs/DEVICE-RESEARCH.md`. Conclusions:
 
 - **Identification is feasible; blocking is not, via Raw Input.**
@@ -610,6 +616,21 @@ Research only; no product code. Full findings in
   added to the hook callback. Device attribution reaching the
   UI must carry the P3 `(safetyEpoch, runtimeRevision)` stamp
   and pass the ordering gate.
+- **As built:** the observer thread (`keyglow-devices`) owns a
+  message-only window (`KeyGlowDeviceObserver`), registers the
+  keyboard TLC (`0x01`/`0x06`, `RIDEV_INPUTSINK |
+  RIDEV_DEVNOTIFY`), and reports via the foreground observer's
+  `run_on_main_thread` + direct-emit fallback. Device identity
+  is the interface path (never the raw `hDevice`); friendly
+  names come from `HidD_GetManufacturerString` /
+  `HidD_GetProductString`, falling back to a `VID:PID` label.
+  Injected input (`hDevice` NULL) and key releases are ignored;
+  an unknown handle triggers a re-enumeration and one retry.
+  If the thread dies or cannot start, `device:status-changed`
+  fires once and the UI shows the error instead of a stale
+  list. The structural limit stands: a key the hook swallows
+  may never produce a `WM_INPUT`, so the observer can go blind
+  exactly when filtering is active — the Devices panel says so.
 - **Caveats:** phantom keyboards pollute enumeration (filter to
   devices that actually produced input); `hDevice` values are
   not stable identities; nothing in the device info says ISO

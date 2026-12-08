@@ -6,6 +6,10 @@ import type {
   AppSnapshot,
   AutoSwitchedPayload,
   CatLockPayload,
+  DeviceInfo,
+  DeviceInputPayload,
+  DeviceSnapshot,
+  DeviceStatusPayload,
   EmergencyPayload,
   EmergencyShortcutConfig,
   HookStatusPayload,
@@ -21,6 +25,11 @@ import type {
 
 export function getAppState() {
   return invoke<AppSnapshot>("get_app_state");
+}
+
+/** Observed keyboards (S7). Read-only; the list is never persisted. */
+export function getDevices() {
+  return invoke<DeviceSnapshot>("get_devices");
 }
 
 export function getPressedSnapshot() {
@@ -418,6 +427,126 @@ export function onAutoSwitched(
     const payload = payloadAutoSwitched(event.payload);
     // The backend only emits this when the observer switched the
     // effective profile; a malformed payload is dropped.
+    if (payload) handler(payload);
+  });
+}
+
+function payloadDevice(payload: unknown): DeviceInfo | null {
+  if (payload && typeof payload === "object" && "id" in payload) {
+    const p = payload as Partial<DeviceInfo>;
+    if (
+      typeof p.id === "string" &&
+      typeof p.name === "string" &&
+      (typeof p.vendorId === "number" || p.vendorId === null) &&
+      (typeof p.productId === "number" || p.productId === null) &&
+      (typeof p.keysTotal === "number" || p.keysTotal === null) &&
+      typeof p.hasInput === "boolean" &&
+      (typeof p.lastKey === "string" || p.lastKey === null) &&
+      (typeof p.lastSeenMs === "number" || p.lastSeenMs === null)
+    ) {
+      return {
+        id: p.id,
+        name: p.name,
+        vendorId: p.vendorId ?? null,
+        productId: p.productId ?? null,
+        keysTotal: p.keysTotal ?? null,
+        hasInput: p.hasInput,
+        lastKey: p.lastKey ?? null,
+        lastSeenMs: p.lastSeenMs ?? null,
+      };
+    }
+  }
+  return null;
+}
+
+function payloadDeviceSnapshot(payload: unknown): DeviceSnapshot | null {
+  if (payload && typeof payload === "object" && "devices" in payload) {
+    const p = payload as Partial<DeviceSnapshot>;
+    if (
+      Array.isArray(p.devices) &&
+      typeof p.available === "boolean" &&
+      (typeof p.error === "string" || p.error === null) &&
+      typeof p.safetyEpoch === "number" &&
+      typeof p.runtimeRevision === "number"
+    ) {
+      const devices: DeviceInfo[] = [];
+      for (const item of p.devices) {
+        const device = payloadDevice(item);
+        if (!device) return null;
+        devices.push(device);
+      }
+      return {
+        devices,
+        available: p.available,
+        error: p.error ?? null,
+        safetyEpoch: p.safetyEpoch,
+        runtimeRevision: p.runtimeRevision,
+      };
+    }
+  }
+  return null;
+}
+
+function payloadDeviceInput(payload: unknown): DeviceInputPayload | null {
+  if (payload && typeof payload === "object" && "deviceId" in payload) {
+    const p = payload as Partial<DeviceInputPayload>;
+    if (
+      typeof p.deviceId === "string" &&
+      typeof p.key === "string" &&
+      typeof p.lastSeenMs === "number" &&
+      typeof p.safetyEpoch === "number" &&
+      typeof p.runtimeRevision === "number"
+    ) {
+      return {
+        deviceId: p.deviceId,
+        key: p.key,
+        lastSeenMs: p.lastSeenMs,
+        safetyEpoch: p.safetyEpoch,
+        runtimeRevision: p.runtimeRevision,
+      };
+    }
+  }
+  return null;
+}
+
+function payloadDeviceStatus(payload: unknown): DeviceStatusPayload | null {
+  if (payload && typeof payload === "object" && "available" in payload) {
+    const p = payload as Partial<DeviceStatusPayload>;
+    if (
+      typeof p.available === "boolean" &&
+      (typeof p.error === "string" || p.error === null)
+    ) {
+      return { available: p.available, error: p.error ?? null };
+    }
+  }
+  return null;
+}
+
+export function onDevicesChanged(
+  handler: (payload: DeviceSnapshot) => void,
+): Promise<UnlistenFn> {
+  return listen<unknown>("device:list-changed", (event) => {
+    const payload = payloadDeviceSnapshot(event.payload);
+    if (payload) handler(payload);
+  });
+}
+
+export function onDeviceInput(
+  handler: (payload: DeviceInputPayload) => void,
+): Promise<UnlistenFn> {
+  return listen<unknown>("device:input", (event) => {
+    const payload = payloadDeviceInput(event.payload);
+    if (payload) handler(payload);
+  });
+}
+
+export function onDeviceStatusChanged(
+  handler: (payload: DeviceStatusPayload) => void,
+): Promise<UnlistenFn> {
+  return listen<unknown>("device:status-changed", (event) => {
+    const payload = payloadDeviceStatus(event.payload);
+    // The backend only emits this when the observer died or could not
+    // start; a malformed payload is dropped.
     if (payload) handler(payload);
   });
 }

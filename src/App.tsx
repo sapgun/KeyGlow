@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Keyboard } from "./components/Keyboard/Keyboard";
 import { AppRulesPanel } from "./components/AppRulesPanel";
+import { DevicesPanel } from "./components/DevicesPanel";
 import { RemapPanel } from "./components/RemapPanel";
 import { MacroPanel } from "./components/MacroPanel";
 import { LayerPanel } from "./components/LayerPanel";
@@ -103,6 +104,15 @@ export default function App() {
         // apply through the P3 ordering gate so a late switch can never
         // overwrite newer (manual or post-emergency) state.
         api.onAutoSwitched((payload) => useAppStore.getState().applyAutoSwitched(payload)),
+        // S7: the device observer reports list changes, attributed
+        // presses, and its own death. List/input go through the P3
+        // ordering gate; death is monotonic and ungated, like the hook
+        // status.
+        api.onDevicesChanged((payload) => useAppStore.getState().applyDevices(payload)),
+        api.onDeviceInput((payload) => useAppStore.getState().applyDeviceInput(payload)),
+        api.onDeviceStatusChanged((payload) =>
+          useAppStore.getState().setDeviceStatus(payload.available, payload.error),
+        ),
       ]);
       const fns: Array<() => void> = [];
       let failure: unknown = null;
@@ -299,6 +309,12 @@ export default function App() {
           layout={layout}
           onSave={store.saveLayer}
           onDelete={store.removeLayer}
+        />
+
+        <DevicesPanel
+          devices={store.devices}
+          available={store.devicesAvailable}
+          error={store.deviceError}
         />
 
         <div className="mt-3 flex flex-shrink-0 flex-wrap items-center justify-between gap-3">

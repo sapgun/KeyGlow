@@ -10,6 +10,7 @@ use commands::*;
 use keyboard::hook::HookEvent;
 use keyboard::hook_lifecycle::HookExit;
 use keyboard::SafetyState;
+use platform::device_observer::spawn_device_observer;
 use platform::foreground::spawn_foreground_observer;
 use platform::start_input_backend;
 use state::AppState;
@@ -343,6 +344,7 @@ pub fn run() {
             get_app_profile_status,
             retry_persist,
             get_pressed_snapshot,
+            get_devices,
             set_emergency_shortcut,
         ])
         .setup(|app| {
@@ -416,6 +418,7 @@ pub fn run() {
                         crate::profiles::DEFAULT_PROFILE_ID,
                     ),
                 ),
+                devices: parking_lot::Mutex::new(crate::keyboard::devices::DeviceState::new()),
             });
 
             spawn_event_pump(app.handle().clone(), backend.events);
@@ -432,6 +435,11 @@ pub fn run() {
             // S5: the foreground observer runs on its own thread, away
             // from the hook callback. No-op off Windows.
             spawn_foreground_observer(app.handle().clone());
+            // S7: the Raw Input device observer runs on its own thread
+            // with its own message-only window. Observation only; it
+            // never touches the hook, safety, or settings. No-op off
+            // Windows.
+            spawn_device_observer(app.handle().clone());
             tray::setup(app.handle())?;
 
             if let Some(window) = app.get_webview_window("main") {

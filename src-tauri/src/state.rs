@@ -1,3 +1,4 @@
+use crate::keyboard::devices::DeviceState;
 use crate::keyboard::engine::KeyboardController;
 use crate::keyboard::{KeyCode, SafetyState};
 use crate::profiles::app_profiles::{
@@ -49,6 +50,10 @@ pub struct AppState {
     /// serialized, never written to disk. `config.selected_profile` stays
     /// the manual selection; this holds what actually filters keys now.
     pub app_profiles: Mutex<AppProfileRuntime>,
+    /// Device observation state (S7): enumerated keyboards + last
+    /// attribution. Written only by the device observer thread, read by
+    /// the `get_devices` command. Never touches safety or settings.
+    pub devices: Mutex<DeviceState>,
 }
 
 impl AppState {
@@ -534,6 +539,7 @@ mod tests {
             persist_error: Mutex::new(None),
             persist_error_kind: Mutex::new(None),
             app_profiles: Mutex::new(AppProfileRuntime::new(DEFAULT_PROFILE_ID)),
+            devices: Mutex::new(DeviceState::new()),
         };
         (state, controller)
     }
