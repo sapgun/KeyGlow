@@ -277,7 +277,7 @@ More details: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 
 What is still ahead:
 
-- Device observer (Raw Input): research is done — per-device blocking is impossible without a driver, so it is not promised. An observation-only view of which keyboard produced input is still to be built.
+- Device observer (Raw Input): built — the Devices panel lists connected keyboards (HID name, VID/PID, interface path) and attributes each press to its keyboard, updating on hotplug. Observation only: per-device blocking is impossible without a driver, so it is not promised. A key the hook swallows may never produce a `WM_INPUT`, so the observer can go blind while filtering is active.
 
 ## Contributing
 

@@ -4,6 +4,9 @@ import type {
   AppRule,
   AppSnapshot,
   AutoSwitchedPayload,
+  DeviceInfo,
+  DeviceInputPayload,
+  DeviceSnapshot,
   EmergencyPayload,
   EmergencyShortcutConfig,
   KeyboardLayout,
@@ -99,6 +102,28 @@ interface AppStore {
   autoProfileEnabled: boolean;
   /** S9: id of the currently active layer, if any. */
   activeLayerId: string | null;
+  /** S7: observed keyboards (identification only, never blocking). */
+  devices: DeviceInfo[];
+  /** S7: false before the first enumeration, or after the observer died. */
+  devicesAvailable: boolean;
+  /** S7: observer error, if it died or could not start. */
+  deviceError: string | null;
+  /**
+   * S7: apply a device list snapshot through the P3 ordering gate. A
+   * late list can never overwrite newer state.
+   */
+  applyDevices: (snapshot: DeviceSnapshot) => void;
+  /**
+   * S7: apply one attributed key press through the P3 ordering gate.
+   * Only the named device's row changes.
+   */
+  applyDeviceInput: (payload: DeviceInputPayload) => void;
+  /**
+   * S7: apply an observer health change. Deliberately NOT gated by the
+   * P3 stamp: observer death is terminal and monotonic, like the hook
+   * status — a late event can never revive a dead observer.
+   */
+  setDeviceStatus: (available: boolean, error: string | null) => void;
   hydrate: () => Promise<void>;
   applySnapshot: (snapshot: AppSnapshot) => void;
   /**
@@ -319,6 +344,41 @@ export const useAppStore = create<AppStore>((set, get) => {
   appRules: [],
   autoProfileEnabled: true,
   activeLayerId: null,
+  devices: [],
+  devicesAvailable: false,
+  deviceError: null,
+  applyDevices: (snapshot) => {
+    get().applyNativeEvent(
+      {
+        devices: snapshot.devices,
+        devicesAvailable: snapshot.available,
+        deviceError: snapshot.error,
+      },
+      snapshot.safetyEpoch,
+      snapshot.runtimeRevision,
+    );
+  },
+  applyDeviceInput: (payload) => {
+    if (!isFreshStamp(payload.safetyEpoch, payload.runtimeRevision)) return;
+    markAppliedStamp(payload.safetyEpoch, payload.runtimeRevision);
+    set((state) => ({
+      devices: state.devices.map((d) =>
+        d.id === payload.deviceId
+          ? {
+              ...d,
+              hasInput: true,
+              lastKey: payload.key,
+              lastSeenMs: payload.lastSeenMs,
+            }
+          : d,
+      ),
+    }));
+  },
+  setDeviceStatus: (available, error) => {
+    // Monotonic health signal (see interface docs): direct set, no stamp.
+    // Never resurrects: once false it stays false until the app restarts.
+    if (!available) set({ devicesAvailable: false, deviceError: error });
+  },
 
   applySnapshot: (snapshot) => {
     const next = apply(snapshot);
@@ -354,6 +414,15 @@ export const useAppStore = create<AppStore>((set, get) => {
     const locale = parseLocale(snapshot.locale) ?? detectLocale();
     const theme = parseTheme(snapshot.theme) ?? readStoredTheme();
     set({ ...next, locale, theme });
+    // S7: the device list is separate from the app snapshot — pull it
+    // once at hydrate; later updates arrive as device events. Display
+    // only, so a failed pull must not fail hydrate.
+    try {
+      const devices = await api.getDevices();
+      get().applyDevices(devices);
+    } catch {
+      // Best effort: the panel shows "unavailable" until an event lands.
+    }
     document.documentElement.lang = locale;
     applyTheme(theme);
     if (!parseLocale(snapshot.locale)) {

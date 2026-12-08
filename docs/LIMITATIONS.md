@@ -20,7 +20,7 @@ A low-level keyboard hook (`WH_KEYBOARD_LL`) works for the current Windows sessi
 
 ## Global, not per keyboard
 
-If two keyboards are plugged in, disable rules apply to both. The UI device name is `Generic Keyboard` unless a later version adds HID identification.
+If two keyboards are plugged in, disable rules apply to both. The Devices panel shows each keyboard's HID product/manufacturer name where the device reports one, falling back to a `VID:PID` label.
 
 ## Auto-repeat and mid-hold disable
 
@@ -40,9 +40,7 @@ The keyboard hook is installed once at startup and removed at exit. Restarting t
 
 ## Next recommended improvements
 
-1. Per-device identification via Raw Input (`GetRawInputDeviceList` + device handle on `RAWINPUT`) — observation only; per-device *filtering* is a separate problem Raw Input cannot solve, see `docs/DEVICE-RESEARCH.md`
-2. HHKB / Alice layout packs (in progress)
-3. HID product-name detection with manual override
-4. Media / consumer-page keys
+1. HHKB / Alice layout packs (in progress)
+2. Media / consumer-page keys
 
-Done since v0.1: ISO / JIS layouts, custom layout importer, per-application profiles, key remapping, macros, layers, QMK / VIA import/export.
+Done since v0.1: ISO / JIS layouts, custom layout importer, per-application profiles, key remapping, macros, layers, QMK / VIA import/export, device observer (Raw Input, observation only) with HID product-name identification.

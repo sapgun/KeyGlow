@@ -133,6 +133,43 @@ pub struct HookStatusPayload {
     pub hook_error: Option<String>,
 }
 
+/// Observed keyboards (S7). Display only: identification, never
+/// blocking. Carries the P3 ordering stamp like every other native
+/// state payload, so a late list can never overwrite newer state.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSnapshot {
+    pub devices: Vec<crate::keyboard::devices::DeviceInfo>,
+    pub available: bool,
+    pub error: Option<String>,
+    pub safety_epoch: u64,
+    pub runtime_revision: u64,
+}
+
+/// One attributed key press (S7): which keyboard produced it.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInputPayload {
+    pub device_id: String,
+    pub key: String,
+    /// Monotonic ms timestamp of the press (same clock as
+    /// `DeviceInfo.last_seen_ms`).
+    pub last_seen_ms: u64,
+    pub safety_epoch: u64,
+    pub runtime_revision: u64,
+}
+
+/// Observer health (S7). Emitted once when the observer thread dies
+/// or cannot start; the UI shows the error instead of a stale list.
+/// Deliberately NOT gated by the P3 stamp: observer death is terminal
+/// and monotonic, like the hook status.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceStatusPayload {
+    pub available: bool,
+    pub error: Option<String>,
+}
+
 pub(crate) fn state_changed_payload(state: &AppState) -> StateChangedPayload {
     let (safety_epoch, runtime_revision) = state.event_stamp();
     StateChangedPayload {
@@ -193,6 +230,22 @@ pub fn get_app_state(state: State<AppState>) -> AppSnapshot {
 #[tauri::command]
 pub fn retry_persist(state: State<AppState>) -> Result<(), String> {
     state.retry_persist()
+}
+
+/// Observed keyboards (S7). Read-only: the list lives in the observer
+/// thread's state and is never persisted. On non-Windows the observer
+/// never runs, so this reports unavailable.
+#[tauri::command]
+pub fn get_devices(state: State<AppState>) -> DeviceSnapshot {
+    let (safety_epoch, runtime_revision) = state.event_stamp();
+    let devices = state.devices.lock();
+    DeviceSnapshot {
+        devices: devices.snapshot(),
+        available: devices.available,
+        error: devices.error.clone(),
+        safety_epoch,
+        runtime_revision,
+    }
 }
 
 #[tauri::command]
