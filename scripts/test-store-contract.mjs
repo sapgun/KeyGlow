@@ -8,6 +8,7 @@
 // Run: node scripts/test-store-contract.mjs   (.ts is transpiled by scripts/test-mocks/loader.mjs)
 // CI: wired into `npm test`.
 import { register } from "node:module";
+import { readFileSync } from "node:fs";
 
 register("./test-mocks/loader.mjs", import.meta.url);
 
@@ -714,6 +715,45 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check("T9 failed persistence does not report successful save", !(await store.getState().setEmergencyShortcut(shortcut)));
   check("T9 applied shortcut remains visible with unsaved state", !store.getState().persisted && store.getState().emergencyShortcutConfig.key === "KeyU" && store.getState().error.includes("disk full"));
 }
+// T13: layout packs register through registerLayoutPack, resolve as
+// "pack", and show i18n names (EN/KO/JA); the importer refuses pack
+// ids as collisions.
+{
+  const { allLayouts, getLayout, layoutSource, layoutName, layoutHint, layoutDescription, registerLayoutPack } =
+    await import("../src/lib/layouts.ts");
+  const { PACK_LAYOUTS } = await import("../src/lib/layout-packs.ts");
+  const { validateImportedLayout } = await import("../src/lib/layout-import.ts");
+  check("T13 packs register three layouts", PACK_LAYOUTS.length === 3);
+  for (const id of ["hhkb", "alice", "split"]) {
+    check(`T13 allLayouts includes ${id}`, allLayouts().some((l) => l.id === id));
+    check(`T13 ${id} resolves as pack`, layoutSource(id) === "pack");
+    check(`T13 getLayout resolves ${id}`, getLayout(id).id === id);
+  }
+  check("T13 hhkb key count", getLayout("hhkb").keys.length === 60);
+  check("T13 alice key count", getLayout("alice").keys.length === 66);
+  check("T13 split key count", getLayout("split").keys.length === 76);
+  check("T13 hhkb name is i18n EN", layoutName("hhkb", "en") === "HHKB-style keyboard");
+  check("T13 hhkb name is i18n KO", layoutName("hhkb", "ko") === "HHKB 스타일 키보드");
+  check("T13 hhkb name is i18n JA", layoutName("hhkb", "ja") === "HHKBスタイルキーボード");
+  check("T13 alice hint is i18n EN", layoutHint("alice", "en") === "66 keys · split ergonomic");
+  check("T13 split description is i18n KO", layoutDescription("split", "ko").includes("Ergodox"));
+  check("T13 unknown layout falls back to tkl", getLayout("no-such-layout").id === "tkl-ansi");
+  let collided = false;
+  try {
+    registerLayoutPack([{ ...PACK_LAYOUTS[0] }]);
+  } catch {
+    collided = true;
+  }
+  check("T13 registerLayoutPack rejects a colliding id", collided);
+  const isoJson = JSON.parse(readFileSync(new URL("../src/layouts/fullsize-iso.json", import.meta.url), "utf8"));
+  for (const id of ["hhkb", "alice", "split"]) {
+    check(
+      `T13 importer rejects pack id ${id}`,
+      validateImportedLayout({ ...isoJson, id }).ok === false,
+    );
+  }
+}
+
 console.log(`\n${passed} assertions passed`);
 // The store arms 8s stale-check timers (PRESS_STALE_CHECK_MS); they keep
 // the event loop alive long after the tests finish. Exit explicitly.

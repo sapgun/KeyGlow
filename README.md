@@ -72,10 +72,15 @@ KeyGlow separates the physical keyboard type from the behavior profile.
 | Compact keyboard | Smaller layout with arrow keys and a function-key row |
 | Mini keyboard | Compact layout with arrow keys and no dedicated function-key row |
 | Laptop-style keyboard | Smallest layout, without dedicated arrow or function-key rows |
+| Full-size ISO keyboard | 105 keys, with the extra key beside Left Shift and a tall Enter |
+| Full-size JIS keyboard | 109 keys, with conversion, non-conversion, and kana keys |
+| HHKB-style keyboard | 60 keys, Control in the Caps Lock position, Delete above Enter |
+| Alice-style keyboard | 66 keys, split ergonomic layout with two B keys and two spacebars |
+| Split keyboard | 76 keys, two separate halves with thumb clusters |
 
 The UI intentionally uses familiar keyboard-type names instead of enthusiast percentage labels such as TKL, 75%, 65%, or 60%.
 
-Internally, these remain data-driven layout definitions such as `fullsize-ansi`, `tkl-ansi`, `75-ansi`, `65-ansi`, and `60-ansi`, so additional keyboard types can be added without rebuilding the renderer.
+Internally, these remain data-driven layout definitions such as `fullsize-ansi`, `tkl-ansi`, `75-ansi`, `65-ansi`, and `60-ansi`, so additional keyboard types can be added without rebuilding the renderer. The HHKB, Alice, and split layouts ship as layout packs (`hhkb`, `alice`, `split`) registered through `registerLayoutPack`.
 
 ### Profiles
 
@@ -253,8 +258,6 @@ Possible next steps after the Windows v0.1 foundation is stable:
 
 - Per-application profiles
 - Raw Input / per-device keyboard distinction
-- ISO and JIS layouts
-- HHKB / Alice / split keyboard layouts
 - Importable custom layouts
 - Key remapping
 - Macro and layer support

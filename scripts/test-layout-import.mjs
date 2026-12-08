@@ -12,6 +12,12 @@ import { fileURLToPath } from "node:url";
 
 register("./test-mocks/loader.mjs", import.meta.url);
 
+// Packs register before the validator runs, like main.tsx does at app
+// startup; the pack-id collision checks below depend on it. Dynamic
+// import (not a static one): static imports link before register()
+// runs, so the loader hooks would not apply to them.
+await import("../src/lib/layout-packs.ts");
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { parseImportedLayout, validateImportedLayout, MAX_IMPORT_BYTES, MAX_IMPORT_KEYS } =
   await import("../src/lib/layout-import.ts");
@@ -110,6 +116,22 @@ const mutate = (layout, fn) => {
   check("rejects malformed JSON", !parseImportedLayout("{not json").ok);
   check("rejects empty input", !parseImportedLayout("").ok);
   check("rejects non-object JSON", !parseImportedLayout("[1,2,3]").ok);
+}
+
+// Packs: shipped pack ids collide like builtin ids, and the importer
+// stays strict about duplicate codes — an Alice-style JSON with two B
+// keys is rejected here by design (builtin packs bypass the importer;
+// the shared-code model lives in the pack validators only).
+{
+  for (const id of ["hhkb", "alice", "split"]) {
+    check(
+      `rejects pack id collision (${id})`,
+      !parseImportedLayout(JSON.stringify(withId(isoJson, id))).ok,
+    );
+  }
+  const aliceJson = JSON.parse(readFileSync(join(root, "src", "layouts", "alice.json"), "utf8"));
+  const r = validateImportedLayout(withId(aliceJson, "my-alice"));
+  check("rejects pack-style duplicate codes on import", !r.ok && r.error.includes("duplicate"));
 }
 
 console.log(`\n${passed} assertions passed`);

@@ -9,6 +9,7 @@ const known = new Set(JSON.parse(readFileSync(join(root, "src", "lib", "key-cata
 const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
 
 // S6: 5 ANSI + fullsize ISO + fullsize JIS.
+// Packs: HHKB (60), Alice (66), split/Ergodox (76).
 const EXPECTED_LAYOUTS = [
   "fullsize-ansi",
   "tkl-ansi",
@@ -17,6 +18,9 @@ const EXPECTED_LAYOUTS = [
   "60-ansi",
   "fullsize-iso",
   "fullsize-jis",
+  "hhkb",
+  "alice",
+  "split",
 ];
 
 // S6: golden SHA-256 of the 5 ANSI layouts. Any regeneration that
@@ -51,6 +55,30 @@ const EXPECTED_KEYS = {
     count: 109,
     required: ["IntlYen", "IntlRo", "Convert", "NonConvert", "KanaMode"],
   },
+  // Packs: HHKB, Alice, split. `duplicateAllowed` lists codes that two
+  // physical keys share because the hardware sends one scan code from
+  // both (the hook cannot tell them apart; disable/glow by code covers
+  // both). Alice: Backquote (GESC + GRV), KeyB (one per half), Space
+  // (both spacebars), MetaLeft (one per side of the spacebars).
+  // Split: ArrowLeft/ArrowRight (top inner + bottom row), Backspace
+  // (A-row + thumb), Quote (bottom row + right half), ShiftLeft
+  // (left Shift + LALT mod-tap), Fn (five firmware layer keys that
+  // send no HID code: TG(SYMB) x2, TT(SYMB), HYPR_T(KC_NO),
+  // MEH_T(KC_NO)). HHKB has no shared codes.
+  "hhkb": {
+    count: 60,
+    required: ["Delete", "ControlLeft", "Fn"],
+  },
+  "alice": {
+    count: 66,
+    required: ["PageUp", "PageDown", "KeyB", "Space", "MetaLeft", "Fn"],
+    duplicateAllowed: ["Backquote", "KeyB", "Space", "MetaLeft"],
+  },
+  "split": {
+    count: 76,
+    required: ["Home", "End", "PageUp", "PageDown", "Tab", "Enter", "Fn"],
+    duplicateAllowed: ["ArrowLeft", "ArrowRight", "Backspace", "Quote", "ShiftLeft", "Fn"],
+  },
 };
 
 if (files.length !== EXPECTED_LAYOUTS.length) {
@@ -79,9 +107,14 @@ for (const file of files) {
       throw new Error(`${layout.id}: key ${key.code} exceeds layout bounds`);
     }
     if (codes.has(key.code)) {
-      throw new Error(`${layout.id}: duplicate key ${key.code}`);
+      // Packs: a few codes are shared by two physical keys (see
+      // EXPECTED_KEYS duplicateAllowed); anything else must be unique.
+      if (!(expected.duplicateAllowed ?? []).includes(key.code)) {
+        throw new Error(`${layout.id}: duplicate key ${key.code}`);
+      }
+    } else {
+      codes.add(key.code);
     }
-    codes.add(key.code);
     if (!key.unsupported && !known.has(key.code)) {
       throw new Error(`${layout.id}: unknown key ${key.code}`);
     }

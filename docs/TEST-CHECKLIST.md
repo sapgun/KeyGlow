@@ -673,3 +673,56 @@ Physical (needs the rig):
     macro. Expected: record whether the injected steps arrive.
     If they do not, the physical trigger still works (UIPI — same
     open question as S8). No admin prompt from KeyGlow itself.
+
+## Test 26 — Layout packs: HHKB, Alice, split (Ergodox)
+
+Automated (layout validation in `scripts/validate-layouts.mjs`, now 10
+layouts; catalog sync in `scripts/test-catalog-sync.mjs`, still 110
+codes — no new KeyCode was added; import validation in
+`scripts/test-layout-import.mjs`, 22 assertions; store contract in
+`scripts/test-store-contract.mjs`, T13, 23 assertions; Rust
+`layout_registry.rs` and `lib.rs::layouts_are_valid`, Windows CI):
+
+- `npm run gen:layouts` leaves the 7 existing layouts byte-identical;
+  HHKB has 60 keys, Alice 66, split 76; no duplicates except the
+  documented shared codes (Alice: Backquote, KeyB, Space, MetaLeft;
+  split: ArrowLeft, ArrowRight, Backspace, Quote, ShiftLeft, Fn),
+  no out-of-range coordinates, no overlaps.
+- The packs register through `registerLayoutPack`, resolve as
+  "pack", and show i18n names in EN/KO/JA; a colliding re-register
+  is refused; the importer refuses the pack ids `hhkb`, `alice`,
+  `split` as collisions; an Alice-style JSON with duplicate codes is
+  refused on import by design (builtin packs bypass the importer).
+- Rust/TS catalogs still agree on all 110 codes.
+
+Physical (needs the rig + the real boards):
+
+1. Select HHKB. Expected: 60 keys render; Control sits where Caps
+   Lock sits on ANSI; the bottom row is short (11u starting at
+   x=1.5) with the 6u spacebar; Fn renders greyed (unsupported).
+2. On a real HHKB, press the key above Enter. Expected: it glows
+   Delete and types Delete in Notepad. Record the scan/VK pair the
+   hook reports. (QMK's default keymap uses Backspace there; the
+   layout assumes the PFU hardware default, Delete. If the hook
+   reports Backspace, the layout is wrong, not the board.)
+3. On a real HHKB, press the key at the far right of the number row.
+   Expected: it glows Backquote. Press the key left of Backspace
+   position (the `\` key). Expected: it glows Backslash.
+4. Select Alice. Expected: 66 keys render; the 2u centre gap is
+   visible; the outer column (Esc, PageUp, PageDown) sits at x=0;
+   both B keys and both spacebars render.
+5. On a real Alice board, press the left B key, then the right B
+   key. Expected: both B keys glow together for either press (same
+   scan code), and disabling KeyB disables both. Repeat for the two
+   spacebars (Space) and the two Meta keys.
+6. On a real Alice board, press the key next to Esc and the key at
+   the far right of the number row. Expected: both glow Backquote.
+7. Select split. Expected: 76 keys render; two halves with a 2u gap
+   and thumb clusters below; the five Fn keys render greyed
+   (unsupported); the 1.5u-tall inner-column keys render 1.5u tall.
+8. On a real Ergodox, press the inner top key of the left half, then
+   the inner top key of the right half. Expected: both glow Fn
+   (unsupported) and nothing types — they are firmware layer keys.
+   Press the left and right arrow keys in the bottom row, then the
+   inner arrow keys in the number row. Expected: each pair glows
+   together, and disabling ArrowLeft disables both.
