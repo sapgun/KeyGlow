@@ -33,7 +33,9 @@ windows-sys = { version = "0.59", features = [
     # S7: HidD_GetManufacturerString / HidD_GetProductString for friendly names.
     "Win32_Devices_HumanInterfaceDevice",
     # S7: CreateFileW to open a device for its HID strings.
+    # (CreateFileW itself is gated on Win32_Security.)
     "Win32_Storage_FileSystem",
+    "Win32_Security",
     # S7: GetModuleHandleW for the observer window class.
     "Win32_System_LibraryLoader",
 ] }
