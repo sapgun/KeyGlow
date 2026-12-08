@@ -1,4 +1,5 @@
 use super::keycodes::KeyCode;
+use super::shortcut::{EmergencyShortcut, ShortcutBinding};
 use crate::keyboard::macro_runner::MacroRunner;
 use crate::profiles::models::{LayerDef, LayerMode, MacroDef};
 use std::sync::OnceLock;
@@ -101,6 +102,14 @@ pub struct FilterEngine {
     /// mode), whether its layer is the active one. Needed to release the
     /// right layer on key-up when several switch keys are held.
     layer_switch_held: [bool; KeyCode::COUNT],
+    /// Configurable emergency escape chord (default Ctrl+Shift+F12).
+    /// `emergency_held` checks this binding OR the hardcoded
+    /// Ctrl+Shift+F12 backup, so the backup always works.
+    emergency_shortcut: ShortcutBinding,
+    /// True while the emergency chord (configured or backup) is held.
+    /// The emergency fires only on the down transition, not on
+    /// repeats while the chord stays held.
+    emergency_down: bool,
 }
 
 impl Default for FilterEngine {
@@ -127,6 +136,8 @@ impl FilterEngine {
             base_remap_rules: [None; KeyCode::COUNT],
             active_layer: None,
             layer_switch_held: [false; KeyCode::COUNT],
+            emergency_shortcut: EmergencyShortcut::default().compile().unwrap(),
+            emergency_down: false,
         }
     }
 
@@ -399,13 +410,28 @@ impl FilterEngine {
         self.event_seq
     }
 
-    fn emergency_held(&self) -> bool {
+    fn shortcut_held(&self, shortcut: ShortcutBinding) -> bool {
         let ctrl = self.physical_down[KeyCode::ControlLeft.index()]
             || self.physical_down[KeyCode::ControlRight.index()];
         let shift = self.physical_down[KeyCode::ShiftLeft.index()]
             || self.physical_down[KeyCode::ShiftRight.index()];
-        let f12 = self.physical_down[KeyCode::F12.index()];
-        ctrl && shift && f12
+        let alt = self.physical_down[KeyCode::AltLeft.index()]
+            || self.physical_down[KeyCode::AltRight.index()];
+        (!shortcut.ctrl || ctrl) && (!shortcut.shift || shift) && (!shortcut.alt || alt)
+            && self.physical_down[shortcut.key.index()]
+    }
+
+    fn emergency_held(&self) -> bool {
+        self.shortcut_held(self.emergency_shortcut) || self.shortcut_held(ShortcutBinding {
+            ctrl: true, shift: true, alt: false, key: KeyCode::F12,
+        })
+    }
+
+    pub fn set_emergency_shortcut(&mut self, shortcut: &EmergencyShortcut) -> Result<(), String> {
+        self.emergency_shortcut = shortcut.compile()?;
+        // Require a new press rather than unlocking as a side effect of editing.
+        self.emergency_down = self.emergency_held();
+        Ok(())
     }
 
     pub fn process_event(&mut self, key: KeyCode, is_up: bool, now_ms: u64) -> EngineResult {
@@ -471,12 +497,18 @@ impl FilterEngine {
                     None
                 };
 
-                // S8 (D7): emergency is evaluated from physical state
-                // only, before any remap decision, and it always wins.
-                // The chord-completing key itself is forwarded (no remap
+                // Emergency is evaluated from physical state only,
+                // before any remap decision, and it always wins (S8
+                // D7). The chord is the configured shortcut, or the
+                // Ctrl+Shift+F12 backup — `emergency_held` checks
+                // both. It fires only on the down transition: repeats
+                // while the chord stays held do not re-trigger. The
+                // chord-completing key itself is forwarded (no remap
                 // lookup on this event); the flush releases held targets.
-                if self.emergency_held() {
+                let emergency_held = self.emergency_held();
+                if emergency_held && !self.emergency_down {
                     let inject = self.enable_all();
+                    self.emergency_down = true;
                     return EngineResult {
                         decision: HookDecision::Forward,
                         emergency: true,
@@ -485,6 +517,7 @@ impl FilterEngine {
                         remapped_source: None,
                     };
                 }
+                self.emergency_down = emergency_held;
 
                 // S9: macro cancel — the cancel key (default Escape)
                 // stops a running macro on its first down. It is
@@ -632,6 +665,7 @@ impl FilterEngine {
                     }
                 }
 
+
                 if self.is_enabled(key) {
                     self.forwarded_down[i] = true;
                     EngineResult {
@@ -656,6 +690,7 @@ impl FilterEngine {
                 let was_forwarded = self.forwarded_down[i];
                 self.physical_down[i] = false;
                 self.forwarded_down[i] = false;
+                self.emergency_down = self.emergency_held();
 
                 // S9: layer switch release — a hold-mode switch key's
                 // up deactivates its layer (flush included); a
@@ -731,6 +766,7 @@ impl FilterEngine {
 }
 
 pub trait KeyboardController: Send + Sync {
+    fn set_emergency_shortcut(&self, shortcut: &EmergencyShortcut) -> Result<(), String>;
     fn enable_key(&self, key: KeyCode);
     fn disable_key(&self, key: KeyCode);
     /// Emergency recovery; returns the remap flush actions (S8) for the
@@ -1518,5 +1554,60 @@ mod tests {
             HookDecision::Consume
         );
         let _ = up(&mut engine, KeyCode::KeyW);
+    }
+
+    // ---- Configurable emergency shortcut (#17) ----
+    // The chord is the configured binding, or the hardcoded
+    // Ctrl+Shift+F12 backup. `process` takes the S9 shared clock
+    // (`now_ms`); the shortcut tests pass 0 because timing is
+    // irrelevant to the chord latch.
+
+    #[test]
+    fn custom_unlock_works_when_all_chord_keys_are_blocked() {
+        let mut engine = FilterEngine::new();
+        engine.set_emergency_shortcut(&EmergencyShortcut { key: "KeyU".into(), ..Default::default() }).unwrap();
+        engine.disable_key(KeyCode::KeyU);
+        engine.disable_key(KeyCode::ControlRight);
+        engine.disable_key(KeyCode::ShiftRight);
+        engine.set_cat_lock(true);
+        assert!(!down(&mut engine, KeyCode::ControlRight).emergency);
+        assert!(!down(&mut engine, KeyCode::ShiftRight).emergency);
+        assert!(down(&mut engine, KeyCode::KeyU).emergency);
+        assert!(!engine.is_cat_locked());
+        assert!(engine.disabled_keys().is_empty());
+        assert!(!engine.process(KeyCode::KeyU, KeyPhase::Repeat, 0).emergency);
+        up(&mut engine, KeyCode::KeyU);
+        engine.set_cat_lock(true);
+        assert!(down(&mut engine, KeyCode::KeyU).emergency);
+    }
+
+    #[test]
+    fn fallback_and_any_press_order_work_after_customization() {
+        for order in [
+            [KeyCode::ControlLeft, KeyCode::ShiftRight, KeyCode::F12],
+            [KeyCode::F12, KeyCode::ControlRight, KeyCode::ShiftLeft],
+            [KeyCode::ShiftLeft, KeyCode::F12, KeyCode::ControlLeft],
+        ] {
+            let mut engine = FilterEngine::new();
+            engine.set_emergency_shortcut(&EmergencyShortcut { key: "KeyU".into(), ..Default::default() }).unwrap();
+            engine.set_cat_lock(true);
+            assert!(!down(&mut engine, order[0]).emergency);
+            assert!(!down(&mut engine, order[1]).emergency);
+            assert!(down(&mut engine, order[2]).emergency);
+            assert!(!engine.is_cat_locked());
+        }
+    }
+
+    #[test]
+    fn invalid_edit_keeps_previous_binding_and_partial_chord_does_not_unlock() {
+        let mut engine = FilterEngine::new();
+        let custom = EmergencyShortcut { ctrl: true, shift: false, alt: true, key: "KeyU".into() };
+        engine.set_emergency_shortcut(&custom).unwrap();
+        assert!(engine.set_emergency_shortcut(&EmergencyShortcut { key: "Fn".into(), ..custom }).is_err());
+        engine.set_cat_lock(true);
+        down(&mut engine, KeyCode::ControlLeft);
+        assert!(!down(&mut engine, KeyCode::KeyU).emergency);
+        assert!(engine.is_cat_locked());
+        assert!(down(&mut engine, KeyCode::AltRight).emergency);
     }
 }
