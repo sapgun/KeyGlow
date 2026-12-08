@@ -3,7 +3,7 @@
 // generated layout JSONs. The two validators must agree: a layout the
 // dialog accepts must also pass the backend, and vice versa.
 //
-// Run: node scripts/test-layout-import.mjs   (node >= 22, type stripping)
+// Run: node scripts/test-layout-import.mjs   (.ts is transpiled by scripts/test-mocks/loader.mjs)
 // CI: wired into `npm test`.
 import { register } from "node:module";
 import { readFileSync } from "node:fs";
