@@ -777,7 +777,7 @@ Remote / physical (needs a real Windows session; not yet verified):
    (`PIPE_REJECT_REMOTE_CLIENTS`).
 6. Send raw frames by hand: a non-hello first request, an oversized
    frame (>64 KiB), garbage JSON, `{"method":"emergency.unlock"}`,
-   `{"method":"profiles.activate"}`. Expected: `invalid_request`,
+   `{"method":"bogus.method"}`. Expected: `invalid_request`,
    connection closed after the error frame, `forbidden`, and
    `unknown_method` respectively; the app and hook stay healthy.
 7. Squat the pipe name with another process before starting KeyGlow.
@@ -787,3 +787,66 @@ Remote / physical (needs a real Windows session; not yet verified):
    state more than 64 times, then resume. Expected: a
    `resync_required` event with a fresh snapshot instead of a stale
    backlog; typing latency is unaffected throughout.
+
+## Test 28 — Agent-native write surface (stage 2)
+
+Automated (CI): protocol crate tests (plan parsing, unknown/forbidden
+operations, safety invariants, error exit codes), CLI crate tests
+(write arg parsing, mock-server preview/apply/undo, conflict,
+idempotent retry), app-side write-service tests (preview is
+side-effect free, apply persists, request-id idempotency, revision
+conflict, invariant/rule rejection, undo restores touched fields
+only, Cat Lock enable not undoable + TTL expiry, pinned activate +
+resume), schema sync tests (protocol methods/operations/error codes
+vs protocol crate).
+
+Remote / physical (needs a real Windows session; not yet verified):
+
+1. With KeyGlow running, write a plan file disabling MetaLeft on the
+   gaming profile and remapping CapsLock to ControlLeft on default.
+   Run `keyglow-cli plan preview --file plan.json`. Expected: diff
+   shows both changes, invariants ok, undoable true, GUI and
+   settings.json unchanged. Apply with the printed plan id and base
+   revision. Expected: receipt accepted/applied/persisted true, GUI
+   reflects the changes without restart, settings.json updated.
+2. Preview a plan, then change anything in the GUI (toggle a key),
+   then apply. Expected: exit 2, code `conflict`, nothing applied.
+   Re-preview and apply succeeds.
+3. Apply a plan, then repeat the same apply command with the same
+   `--request-id`. Expected: same changeId receipt, no double apply.
+4. Undo an applied change by change id. Expected: touched fields
+   restored in GUI and settings.json, unrelated later edits survive,
+   receipt names `undoesChangeId`. Undoing again: exit 2 `conflict`.
+5. Preview plans that disable F12, disable the configured emergency
+   main key, and remap the emergency main key. Expected: each exit
+   2, code `validation_failed`, nothing stored or applied. A plan
+   with a macro operation: exit 2 `unknown_operation`. A plan with
+   `cat_lock.disable`: exit 3 `forbidden`.
+6. `keyglow-cli profile activate gaming` (pinned), then switch
+   foreground apps with app rules. Expected: gaming stays effective
+   (manual override). `keyglow-cli profile resume-auto` clears the
+   override and the app rule decides again. `profile activate
+   coding --auto` while an app rule matches gaming: selection
+   becomes coding but gaming stays effective via the rule.
+7. `keyglow-cli cat-lock enable --ttl 10`. Expected: all keys
+   blocked, GUI banner shows locked, keys release on their own
+   after about 10 s. Repeat and release early with the GUI button,
+   then re-lock manually in the GUI and wait past the original TTL:
+   the manual lock must NOT be released by the stale timer. Repeat
+   and release with the physical emergency chord before expiry:
+   unlock is immediate and the timer does not re-lock or error.
+8. `keyglow-cli cat-lock enable` (no TTL), then try every CLI/plan
+   path to release it (`cat_lock.disable` raw frame, plan with
+   cat_lock.enable then undo). Expected: `forbidden` and
+   not-undoable respectively; only GUI button or physical chord
+   releases.
+9. Preview a plan, press the physical emergency chord, then apply.
+   Expected: exit 2 `conflict`, the emergency state (Default,
+   safety-paused) is not overwritten by the plan.
+10. While `keyglow-cli watch` runs, apply a plan and enable Cat
+    Lock with a TTL. Expected: `state_changed` / `profile_changed`
+    / `cat_lock_changed` events arrive for the agent writes and the
+    TTL expiry, with no key data in any payload. Typing latency is
+    unaffected during preview/apply.
+11. Quit KeyGlow and run `keyglow-cli plan preview --file plan.json`.
+    Expected: exit 4, code `app_not_running`.

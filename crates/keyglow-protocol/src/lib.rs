@@ -1,14 +1,18 @@
-//! KeyGlow agent-native control protocol, version 1 (stage 1: read-only).
+//! KeyGlow agent-native control protocol, version 1 (stage 2: writes).
 //!
 //! This crate is the single contract shared by the KeyGlow app (named-pipe
 //! server), `keyglow-cli`, and later adapters (MCP). It carries no state
-//! and no I/O: only the wire types, the method/capability tables, and the
-//! structured error vocabulary. See `docs/AGENT-NATIVE.md`.
+//! and no I/O: only the wire types, the method/capability tables, the
+//! structured error vocabulary, and the pure plan validation that does
+//! not need app state. See `docs/AGENT-NATIVE.md`.
 //!
 //! Safety boundary, by construction:
-//! - The method table contains read operations only. There is no method
-//!   for emergency unlock, Cat Lock release, epoch reset, or arbitrary
-//!   key injection, and adding one is a protocol-major change.
+//! - Stage 2 adds validated writes (plan preview/apply/undo, profile
+//!   activation, Cat Lock enable-only). There is still no method or
+//!   plan operation for emergency unlock, Cat Lock release, epoch
+//!   reset, or arbitrary key injection, under any name; boundary names
+//!   return `forbidden`, and adding such a method is a protocol-major
+//!   change.
 //! - Event and device payloads carry state metadata only. No keystroke,
 //!   scan-code, or last-pressed-key field exists in any type here; a
 //!   schema test pins that.
@@ -33,9 +37,11 @@ pub fn pipe_name_for_session(session_id: u32) -> String {
     format!(r"\\.\pipe\KeyGlow.v{PROTOCOL_VERSION}.{session_id}")
 }
 
-/// Read-only methods served in stage 1. `hello` must be the first
-/// request on a connection; `events.subscribe` turns the connection
-/// into an event stream after its response.
+/// Methods served in stage 2. `hello` must be the first request on a
+/// connection; `events.subscribe` turns the connection into an event
+/// stream after its response. Writes go through plan preview/apply
+/// (or the single-operation direct methods, which share the same
+/// validation, receipt, and undo machinery server-side).
 pub const METHODS: &[&str] = &[
     "hello",
     "capabilities",
@@ -44,10 +50,57 @@ pub const METHODS: &[&str] = &[
     "doctor",
     "schema.get",
     "events.subscribe",
+    "plan.preview",
+    "plan.apply",
+    "change.undo",
+    "profiles.activate",
+    "profiles.resume_auto",
+    "cat_lock.enable",
+];
+
+/// Plan operation vocabulary (stage 2). Macro and layer operations do
+/// not exist yet and return `unknown_operation`; boundary operations
+/// (emergency unlock, Cat Lock release, key injection) return
+/// `forbidden` under any name.
+pub const OPERATIONS: &[&str] = &[
+    "key.disable",
+    "key.enable",
+    "remap.set",
+    "remap.delete",
+    "profile.activate",
+    "profile.resume_auto",
+    "cat_lock.enable",
+];
+
+/// Boundary names advertised in capabilities so an agent learns the
+/// boundary is deliberate. This is a representative list, not the
+/// matcher: `is_forbidden_method` / `is_forbidden_operation` decide.
+pub const FORBIDDEN: &[&str] = &[
+    "emergency.unlock",
+    "cat_lock.disable",
+    "cat_lock.release",
+    "epoch.reset",
+    "keys.inject",
+    "send_input",
 ];
 
 /// Feature flags advertised in the hello handshake. Additive-only.
-pub const FEATURES: &[&str] = &["read_only", "events", "doctor", "schema"];
+/// (`read_only` was advertised in stage 1 and is gone in stage 2:
+/// its absence is how a client detects the write surface.)
+pub const FEATURES: &[&str] = &["events", "doctor", "schema", "write", "plans", "undo"];
+
+/// How long a previewed plan stays applicable, in seconds.
+pub const PLAN_TTL_SEC: u64 = 300;
+
+/// Upper bound for `cat_lock.enable` TTL, in seconds (1 hour). A TTL
+/// lock always expires on its own; the physical emergency chord and
+/// the GUI button can release it sooner, and nothing can extend it
+/// past this cap in one operation.
+pub const CAT_LOCK_TTL_MAX_SEC: u64 = 3600;
+
+/// Maximum operations in one plan. Plans are reviewable units, not
+/// bulk imports; the frame cap already bounds the wire size.
+pub const MAX_PLAN_OPERATIONS: usize = 64;
 
 /// Event type vocabulary. State metadata only; see module docs.
 pub mod event_type {
@@ -136,8 +189,7 @@ impl Response {
 pub enum ErrorCode {
     /// Malformed frame, bad params, or a frame over the size cap.
     InvalidRequest,
-    /// Method not in the v1 table (includes every write attempt in
-    /// stage 1: the method does not exist, by design).
+    /// Method not in the v1 table.
     UnknownMethod,
     /// The request names a boundary the protocol never crosses
     /// (emergency unlock, Cat Lock release, key injection).
@@ -147,6 +199,19 @@ pub enum ErrorCode {
     /// Client-side only: the pipe does not exist (app not running in
     /// this session). Never sent by the server.
     AppNotRunning,
+    /// Optimistic-concurrency failure: the runtime revision moved
+    /// since preview (or an emergency unlock landed), so the plan no
+    /// longer describes the current state. Re-preview and retry.
+    Conflict,
+    /// A plan operation kind that does not exist in this stage
+    /// (for example macro or layer operations).
+    UnknownOperation,
+    /// The plan or operation failed validation against current state
+    /// (unknown profile/key, rule conflict, safety invariant).
+    ValidationFailed,
+    /// The named plan or change does not exist (unknown, expired, or
+    /// already consumed).
+    NotFound,
     /// Server-side failure that is not the caller's fault.
     Internal,
 }
@@ -159,6 +224,10 @@ impl ErrorCode {
             ErrorCode::Forbidden => "forbidden",
             ErrorCode::VersionMismatch => "version_mismatch",
             ErrorCode::AppNotRunning => "app_not_running",
+            ErrorCode::Conflict => "conflict",
+            ErrorCode::UnknownOperation => "unknown_operation",
+            ErrorCode::ValidationFailed => "validation_failed",
+            ErrorCode::NotFound => "not_found",
             ErrorCode::Internal => "internal",
         }
     }
@@ -168,7 +237,12 @@ impl ErrorCode {
     /// 1 anything else.
     pub fn exit_code(&self) -> i32 {
         match self {
-            ErrorCode::InvalidRequest | ErrorCode::VersionMismatch => 2,
+            ErrorCode::InvalidRequest
+            | ErrorCode::VersionMismatch
+            | ErrorCode::Conflict
+            | ErrorCode::UnknownOperation
+            | ErrorCode::ValidationFailed
+            | ErrorCode::NotFound => 2,
             ErrorCode::UnknownMethod | ErrorCode::Forbidden => 3,
             ErrorCode::AppNotRunning => 4,
             ErrorCode::Internal => 1,
@@ -200,16 +274,33 @@ pub struct Capabilities {
     pub methods: Vec<String>,
     pub features: Vec<String>,
     pub max_frame_bytes: usize,
+    /// Plan operation vocabulary (stage 2). Empty from a stage-1
+    /// server; defaulted so older payloads still parse.
+    #[serde(default)]
+    pub operations: Vec<String>,
+    /// Representative boundary names that always return `forbidden`.
+    #[serde(default)]
+    pub forbidden: Vec<String>,
+    /// Plan preview lifetime in seconds (stage 2).
+    #[serde(default)]
+    pub plan_ttl_sec: u64,
+    /// Cat Lock TTL cap in seconds (stage 2).
+    #[serde(default)]
+    pub cat_lock_ttl_max_sec: u64,
 }
 
 impl Capabilities {
-    pub fn stage1(server_version: &str) -> Self {
+    pub fn current(server_version: &str) -> Self {
         Self {
             protocol_version: PROTOCOL_VERSION,
             server_version: server_version.to_string(),
             methods: METHODS.iter().map(|m| m.to_string()).collect(),
             features: FEATURES.iter().map(|f| f.to_string()).collect(),
             max_frame_bytes: MAX_FRAME_BYTES,
+            operations: OPERATIONS.iter().map(|o| o.to_string()).collect(),
+            forbidden: FORBIDDEN.iter().map(|f| f.to_string()).collect(),
+            plan_ttl_sec: PLAN_TTL_SEC,
+            cat_lock_ttl_max_sec: CAT_LOCK_TTL_MAX_SEC,
         }
     }
 }
@@ -376,6 +467,279 @@ pub struct DoctorReport {
     pub checks: Vec<DoctorCheck>,
 }
 
+/// One plan operation. Wire form is tagged by `op`:
+/// `{"op":"key.disable","profileId":"gaming","key":"MetaLeft"}`.
+/// `profileId` is optional on key/remap operations and resolves to
+/// the effective profile at preview time (the resolved id is what
+/// the diff reports). Macro and layer operations do not exist in
+/// stage 2; see `parse_operations`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all_fields = "camelCase")]
+pub enum PlanOperation {
+    #[serde(rename = "key.disable")]
+    KeyDisable {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_id: Option<String>,
+        key: String,
+    },
+    #[serde(rename = "key.enable")]
+    KeyEnable {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_id: Option<String>,
+        key: String,
+    },
+    #[serde(rename = "remap.set")]
+    RemapSet {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_id: Option<String>,
+        from: String,
+        to: String,
+    },
+    #[serde(rename = "remap.delete")]
+    RemapDelete {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile_id: Option<String>,
+        from: String,
+    },
+    #[serde(rename = "profile.activate")]
+    ProfileActivate {
+        profile_id: String,
+        /// pinned (manual override) | auto (selection becomes the
+        /// fallback and automation resumes).
+        mode: String,
+    },
+    #[serde(rename = "profile.resume_auto")]
+    ProfileResumeAuto {},
+    #[serde(rename = "cat_lock.enable")]
+    CatLockEnable {
+        /// Optional auto-release timer, capped at
+        /// `CAT_LOCK_TTL_MAX_SEC`. Absent means until the GUI button
+        /// or the physical emergency chord releases it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_sec: Option<u64>,
+    },
+}
+
+impl PlanOperation {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            PlanOperation::KeyDisable { .. } => "key.disable",
+            PlanOperation::KeyEnable { .. } => "key.enable",
+            PlanOperation::RemapSet { .. } => "remap.set",
+            PlanOperation::RemapDelete { .. } => "remap.delete",
+            PlanOperation::ProfileActivate { .. } => "profile.activate",
+            PlanOperation::ProfileResumeAuto {} => "profile.resume_auto",
+            PlanOperation::CatLockEnable { .. } => "cat_lock.enable",
+        }
+    }
+}
+
+/// True when an operation name asks for a boundary the protocol never
+/// crosses. Such names get `forbidden`, not `unknown_operation`.
+pub fn is_forbidden_operation(op: &str) -> bool {
+    let m = op.to_ascii_lowercase();
+    m.contains("emergency")
+        || m.contains("unlock")
+        || m.contains("inject")
+        || m.contains("send_input")
+        || m.contains("sendinput")
+        || m.contains("cat_lock.disable")
+        || m.contains("cat_lock.release")
+        || m.contains("cat_lock.off")
+        || m.contains("catlock.disable")
+        || m.contains("epoch.reset")
+        || m.contains("reset_epoch")
+}
+
+/// Parse the `operations` array of a plan. Unknown kinds are
+/// `unknown_operation` (macro/layer operations land here in stage 2),
+/// boundary kinds are `forbidden`, and malformed entries are
+/// `invalid_request`. Pure shape validation only: profile/key
+/// existence and rule conflicts are checked server-side against
+/// current state.
+pub fn parse_operations(value: &Value) -> Result<Vec<PlanOperation>, StructuredError> {
+    let items = value.as_array().ok_or_else(|| {
+        StructuredError::new(
+            ErrorCode::InvalidRequest,
+            "plan operations must be an array",
+        )
+    })?;
+    if items.is_empty() {
+        return Err(StructuredError::new(
+            ErrorCode::InvalidRequest,
+            "plan has no operations",
+        ));
+    }
+    if items.len() > MAX_PLAN_OPERATIONS {
+        return Err(StructuredError::new(
+            ErrorCode::InvalidRequest,
+            format!(
+                "plan has {} operations; the cap is {MAX_PLAN_OPERATIONS}",
+                items.len()
+            ),
+        ));
+    }
+    let mut operations = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let kind = item.get("op").and_then(Value::as_str).ok_or_else(|| {
+            StructuredError::new(
+                ErrorCode::InvalidRequest,
+                format!("operation {index} has no string \"op\" field"),
+            )
+        })?;
+        if is_forbidden_operation(kind) {
+            return Err(StructuredError::new(
+                ErrorCode::Forbidden,
+                format!(
+                    "operation {kind} crosses a boundary the protocol never opens: emergency unlock and Cat Lock release are physical-only, and key injection is not exposed"
+                ),
+            ));
+        }
+        if !OPERATIONS.contains(&kind) {
+            return Err(StructuredError::new(
+                ErrorCode::UnknownOperation,
+                format!(
+                    "unknown operation: {kind} (stage 2 supports {}; macro and layer operations are not available yet)",
+                    OPERATIONS.join(", ")
+                ),
+            ));
+        }
+        let operation: PlanOperation = serde_json::from_value(item.clone()).map_err(|err| {
+            StructuredError::new(
+                ErrorCode::InvalidRequest,
+                format!("operation {index} ({kind}) is malformed: {err}"),
+            )
+        })?;
+        // Shape rules that need no app state.
+        match &operation {
+            PlanOperation::ProfileActivate { mode, .. }
+                if !matches!(mode.as_str(), "pinned" | "auto") =>
+            {
+                return Err(StructuredError::new(
+                    ErrorCode::InvalidRequest,
+                    format!("operation {index}: profile.activate mode must be pinned|auto"),
+                ));
+            }
+            PlanOperation::CatLockEnable { ttl_sec: Some(ttl) }
+                if *ttl == 0 || *ttl > CAT_LOCK_TTL_MAX_SEC =>
+            {
+                return Err(StructuredError::new(
+                    ErrorCode::ValidationFailed,
+                    format!(
+                        "operation {index}: cat_lock.enable ttlSec must be 1..={CAT_LOCK_TTL_MAX_SEC}"
+                    ),
+                ));
+            }
+            _ => {}
+        }
+        operations.push(operation);
+    }
+    Ok(operations)
+}
+
+/// Safety invariants every plan must satisfy, checked at preview and
+/// again at apply. The emergency chord's main key and the legacy
+/// backup F12 can never be disabled or remapped away by an agent
+/// plan: the physical escape hatch must stay reachable no matter
+/// what a plan does. (The GUI can still do this by hand; the agent
+/// surface is deliberately stricter.)
+pub fn check_safety_invariants(
+    operations: &[PlanOperation],
+    emergency_main_key: &str,
+) -> Result<(), StructuredError> {
+    for operation in operations {
+        let (verb, key) = match operation {
+            PlanOperation::KeyDisable { key, .. } => ("disable", key.as_str()),
+            PlanOperation::RemapSet { from, .. } => ("remap", from.as_str()),
+            _ => continue,
+        };
+        if key == emergency_main_key || key == "F12" {
+            return Err(StructuredError::new(
+                ErrorCode::ValidationFailed,
+                format!(
+                    "safety invariant: a plan cannot {verb} {key}; it is part of the emergency escape chord"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// One diff line from `plan.preview`: what one operation would
+/// change, with before/after values. No-op operations appear with
+/// `changed: false` and do not count toward `changeCount`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffEntry {
+    pub operation_index: usize,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+    pub summary: String,
+    pub before: Value,
+    pub after: Value,
+    pub changed: bool,
+}
+
+/// One safety-invariant check line from `plan.preview`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvariantCheck {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+/// `plan.preview` result. Side-effect free: nothing is applied until
+/// `plan.apply` presents this `planId` with `baseRevision` as the
+/// expected revision, before the plan expires.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanPreview {
+    pub plan_id: String,
+    /// Runtime revision the plan was validated against. Apply must
+    /// present it as `expectedRevision`; any state change since
+    /// (GUI edit, profile switch, emergency unlock) conflicts.
+    pub base_revision: u64,
+    pub expires_in_sec: u64,
+    pub change_count: usize,
+    pub diff: Vec<DiffEntry>,
+    pub invariants: Vec<InvariantCheck>,
+    /// Whether applying this plan would produce an undoable change.
+    /// Plans containing `cat_lock.enable` are never undoable.
+    pub undoable: bool,
+}
+
+/// `plan.apply` / `change.undo` / direct-write result: the change
+/// receipt. `accepted` (validated and taken), `applied` (runtime
+/// state mutated), and `persisted` (settings.json written) are
+/// distinct: a disk failure still leaves the change applied, exactly
+/// like a GUI command, and the receipt says so instead of hiding it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeReceipt {
+    pub change_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// Set when this change is the undo of an earlier change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undoes_change_id: Option<String>,
+    pub base_revision: u64,
+    pub result_revision: u64,
+    pub summary: String,
+    pub change_count: usize,
+    pub undoable: bool,
+    pub accepted: bool,
+    pub applied: bool,
+    pub persisted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persist_error_kind: Option<String>,
+    /// Unix seconds when the change was applied.
+    pub applied_at: u64,
+}
+
 /// Serialize one NDJSON frame (JSON + newline). Fails if the frame
 /// would exceed the cap, so a bug cannot emit an unbounded line.
 pub fn encode_frame<T: Serialize>(value: &T) -> Result<String, StructuredError> {
@@ -415,8 +779,10 @@ pub fn is_forbidden_method(method: &str) -> bool {
         || m.contains("inject")
         || m.contains("send_input")
         || m.contains("sendinput")
-        || m == "cat_lock.disable"
-        || m == "catlock.disable"
+        || m.contains("cat_lock.disable")
+        || m.contains("cat_lock.release")
+        || m.contains("cat_lock.off")
+        || m.contains("catlock.disable")
         || m.contains("epoch.reset")
         || m.contains("reset_epoch")
 }
@@ -470,26 +836,31 @@ mod tests {
     }
 
     #[test]
-    fn stage1_methods_are_read_only() {
-        // The stage-1 table must never grow a write or boundary method
-        // by accident; stage 2 adds writes as a deliberate change here.
+    fn method_table_has_writes_but_no_boundary() {
+        // Stage 2 adds validated writes; the boundary methods must
+        // never appear in the table under any name.
         for method in METHODS {
             assert!(
                 !is_forbidden_method(method),
                 "forbidden method in table: {method}"
             );
-            for verb in [
-                "set", "save", "delete", "create", "enable", "disable", "activate",
-            ] {
-                assert!(
-                    !method.contains(verb),
-                    "write-looking method in stage-1 table: {method}"
-                );
-            }
         }
-        let caps = Capabilities::stage1("0.1.0");
+        for write in [
+            "plan.preview",
+            "plan.apply",
+            "change.undo",
+            "profiles.activate",
+            "profiles.resume_auto",
+            "cat_lock.enable",
+        ] {
+            assert!(METHODS.contains(&write), "missing write method {write}");
+        }
+        let caps = Capabilities::current("0.1.0");
         assert_eq!(caps.methods.len(), METHODS.len());
-        assert!(caps.features.contains(&"read_only".to_string()));
+        assert_eq!(caps.operations.len(), OPERATIONS.len());
+        assert!(!caps.forbidden.is_empty());
+        assert!(caps.features.contains(&"write".to_string()));
+        assert!(!caps.features.contains(&"read_only".to_string()));
     }
 
     #[test]
@@ -498,13 +869,25 @@ mod tests {
             "emergency.unlock",
             "emergency_unlock",
             "cat_lock.disable",
+            "cat_lock.release",
             "keys.inject",
             "send_input",
             "epoch.reset",
         ] {
             assert!(is_forbidden_method(name), "{name}");
         }
-        for name in ["status", "devices.list", "doctor", "events.subscribe"] {
+        for name in [
+            "status",
+            "devices.list",
+            "doctor",
+            "events.subscribe",
+            "plan.preview",
+            "plan.apply",
+            "change.undo",
+            "profiles.activate",
+            "profiles.resume_auto",
+            "cat_lock.enable",
+        ] {
             assert!(!is_forbidden_method(name), "{name}");
         }
     }
@@ -551,10 +934,126 @@ mod tests {
     fn error_exit_codes_match_cli_contract() {
         assert_eq!(ErrorCode::InvalidRequest.exit_code(), 2);
         assert_eq!(ErrorCode::VersionMismatch.exit_code(), 2);
+        assert_eq!(ErrorCode::Conflict.exit_code(), 2);
+        assert_eq!(ErrorCode::UnknownOperation.exit_code(), 2);
+        assert_eq!(ErrorCode::ValidationFailed.exit_code(), 2);
+        assert_eq!(ErrorCode::NotFound.exit_code(), 2);
         assert_eq!(ErrorCode::UnknownMethod.exit_code(), 3);
         assert_eq!(ErrorCode::Forbidden.exit_code(), 3);
         assert_eq!(ErrorCode::AppNotRunning.exit_code(), 4);
         assert_eq!(ErrorCode::Internal.exit_code(), 1);
+    }
+
+    #[test]
+    fn plan_operations_parse_and_roundtrip() {
+        let ops = parse_operations(&json!([
+            {"op": "key.disable", "profileId": "gaming", "key": "MetaLeft"},
+            {"op": "key.enable", "key": "CapsLock"},
+            {"op": "remap.set", "from": "CapsLock", "to": "ControlLeft"},
+            {"op": "remap.delete", "from": "CapsLock"},
+            {"op": "profile.activate", "profileId": "gaming", "mode": "pinned"},
+            {"op": "profile.resume_auto"},
+            {"op": "cat_lock.enable", "ttlSec": 600}
+        ]))
+        .unwrap();
+        assert_eq!(ops.len(), 7);
+        assert_eq!(ops[0].kind(), "key.disable");
+        assert_eq!(ops[6].kind(), "cat_lock.enable");
+        // Wire form round-trips through the tagged enum.
+        let value = serde_json::to_value(&ops).unwrap();
+        assert_eq!(value[0]["op"], json!("key.disable"));
+        assert_eq!(value[0]["profileId"], json!("gaming"));
+        assert_eq!(value[6]["ttlSec"], json!(600));
+        let back = parse_operations(&value).unwrap();
+        assert_eq!(back, ops);
+    }
+
+    #[test]
+    fn plan_operations_reject_unknown_forbidden_and_malformed() {
+        // Macro/layer operations do not exist in stage 2.
+        for op in ["macro.set", "macro.delete", "layer.set", "profile.create"] {
+            let err = parse_operations(&json!([{"op": op}])).unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnknownOperation, "{op}");
+        }
+        // Boundary operations are forbidden under any name.
+        for op in [
+            "cat_lock.disable",
+            "cat_lock.release",
+            "emergency.unlock",
+            "keys.inject",
+            "epoch.reset",
+        ] {
+            let err = parse_operations(&json!([{"op": op}])).unwrap_err();
+            assert_eq!(err.code, ErrorCode::Forbidden, "{op}");
+        }
+        // Malformed shapes.
+        assert_eq!(
+            parse_operations(&json!([])).unwrap_err().code,
+            ErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            parse_operations(&json!({"op": "key.disable"}))
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            parse_operations(&json!([{"key": "KeyA"}]))
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            parse_operations(&json!([{"op": "key.disable"}]))
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            parse_operations(&json!([
+                {"op": "profile.activate", "profileId": "gaming", "mode": "sometimes"}
+            ]))
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidRequest
+        );
+        // TTL cap is a validation failure, not a shape error.
+        assert_eq!(
+            parse_operations(&json!([{"op": "cat_lock.enable", "ttlSec": 3601}]))
+                .unwrap_err()
+                .code,
+            ErrorCode::ValidationFailed
+        );
+        assert_eq!(
+            parse_operations(&json!([{"op": "cat_lock.enable", "ttlSec": 0}]))
+                .unwrap_err()
+                .code,
+            ErrorCode::ValidationFailed
+        );
+    }
+
+    #[test]
+    fn safety_invariants_protect_emergency_keys() {
+        // Configured main key KeyU plus legacy backup F12.
+        for ops in [
+            json!([{"op": "key.disable", "key": "KeyU"}]),
+            json!([{"op": "key.disable", "key": "F12"}]),
+            json!([{"op": "remap.set", "from": "KeyU", "to": "KeyA"}]),
+            json!([{"op": "remap.set", "from": "F12", "to": "KeyA"}]),
+        ] {
+            let parsed = parse_operations(&ops).unwrap();
+            let err = check_safety_invariants(&parsed, "KeyU").unwrap_err();
+            assert_eq!(err.code, ErrorCode::ValidationFailed, "{ops}");
+        }
+        // Enabling, remapping *to* F12, and unrelated keys are fine:
+        // injected input never counts toward the emergency chord.
+        let ok = parse_operations(&json!([
+            {"op": "key.enable", "key": "F12"},
+            {"op": "remap.set", "from": "KeyA", "to": "F12"},
+            {"op": "key.disable", "key": "MetaLeft"}
+        ]))
+        .unwrap();
+        assert!(check_safety_invariants(&ok, "KeyU").is_ok());
     }
 
     #[test]

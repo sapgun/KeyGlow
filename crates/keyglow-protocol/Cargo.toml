@@ -1,7 +1,7 @@
 [package]
 name = "keyglow-protocol"
 version = "0.1.0"
-description = "KeyGlow agent-native control protocol v1 (read-only stage 1): envelope, structured errors, capabilities, state/device/doctor schemas."
+description = "KeyGlow agent-native control protocol v1 (stage 2): envelope, structured errors, capabilities, plan operations, state/device/doctor schemas."
 edition = "2021"
 license = "MIT"
 

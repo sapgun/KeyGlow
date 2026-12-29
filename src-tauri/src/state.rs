@@ -54,6 +54,11 @@ pub struct AppState {
     /// attribution. Written only by the device observer thread, read by
     /// the `get_devices` command. Never touches safety or settings.
     pub devices: Mutex<DeviceState>,
+    /// Agent write bookkeeping (stage 2): stored plans, change
+    /// receipts, idempotency index, Cat Lock TTL timer generation.
+    /// Runtime-only, never persisted. Lock order: agent_writes ->
+    /// config; never take agent_writes while holding config.
+    pub agent_writes: Mutex<crate::control::write::AgentWriteState>,
 }
 
 impl AppState {
@@ -146,6 +151,9 @@ impl AppState {
     }
 
     pub fn emergency_unlock(&self) {
+        // The physical chord outranks any agent Cat Lock TTL timer:
+        // invalidate it so it can never release a later manual lock.
+        self.agent_writes.lock().invalidate_cat_lock_timer();
         // Physical recovery already happened in the hook thread; re-assert
         // here so config/UI convergence can never re-block input, even when
         // the settings file cannot be written.
@@ -540,6 +548,7 @@ mod tests {
             persist_error_kind: Mutex::new(None),
             app_profiles: Mutex::new(AppProfileRuntime::new(DEFAULT_PROFILE_ID)),
             devices: Mutex::new(DeviceState::new()),
+            agent_writes: Mutex::new(crate::control::write::AgentWriteState::new()),
         };
         (state, controller)
     }

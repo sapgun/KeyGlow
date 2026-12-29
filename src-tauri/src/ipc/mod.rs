@@ -1,9 +1,10 @@
-//! Agent-native IPC: local named-pipe server (stage 1, read-only).
+//! Agent-native IPC: local named-pipe server (stage 2: reads + validated writes).
 //!
 //! One pipe per interactive session, owner-SID DACL, remote clients
 //! rejected, NDJSON frames. The server runs on its own threads and
-//! only ever reads state through `control::service`; it never touches
-//! the hook callback, the safety convergence lock, or settings.
+//! only ever reaches state through `control::service` (reads) and
+//! `control::write` (validated writes); it never touches the hook
+//! callback or the safety convergence lock.
 //! See `docs/AGENT-NATIVE.md`.
 
 pub mod events;

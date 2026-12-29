@@ -139,17 +139,22 @@ Current UI languages:
 - 한국어
 - 日本語
 
-### Agent CLI (read-only)
+### Agent CLI
 
-`keyglow-cli.exe` lets an AI agent or script read KeyGlow state
-without clicking the GUI: `status`, `devices`, `doctor`, `watch`
-(NDJSON state-meta events), `schema`, and `capabilities`, with
-`--json` output and structured errors. It talks to the running app
-over a local named pipe (owner-only DACL, no network). Stage 1 is
-read-only by design: there is no command to emergency-unlock,
-release Cat Lock, reset the safety epoch, or inject keys, and no
-keystroke data is exposed. Live pipe behavior on real hardware is
-still being verified (Test 27). See
+`keyglow-cli.exe` lets an AI agent or script read KeyGlow state and
+make validated changes without clicking the GUI: `status`,
+`devices`, `doctor`, `watch` (NDJSON state-meta events), `schema`,
+`capabilities`, plus plan-based writes (`plan preview` dry-run diff,
+`plan apply` with optimistic-concurrency revision check and
+idempotency key, `undo` by change id), `profile activate`
+(pinned/auto), `profile resume-auto`, and `cat-lock enable`
+(optional TTL). Every write returns a change receipt. It talks to
+the running app over a local named pipe (owner-only DACL, no
+network). By design there is no command to emergency-unlock,
+release Cat Lock, reset the safety epoch, or inject keys, a plan
+cannot disable or remap the emergency escape keys, and no keystroke
+data is exposed. Live pipe behavior on real hardware is still being
+verified (Tests 27–28). See
 [docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md).
 
 ## How it works

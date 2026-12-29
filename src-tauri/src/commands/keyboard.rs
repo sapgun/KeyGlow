@@ -279,64 +279,13 @@ pub fn set_key_enabled(
     let entered = state.safety_epoch();
     let key = KeyCode::from_id(&code).ok_or_else(|| format!("unknown key: {code}"))?;
     if !enabled {
-        // S8 (V3, second direction): disabling a key that participates
-        // in a remap rule of the effective profile is rejected — the
-        // injected target would be delivered anyway, so the combination
-        // would be a lie. Remove the rule first.
+        // Shared with the agent write surface (models::validate_disable_key):
+        // remap participants, macro trigger/cancel/step keys, layer
+        // switch keys, and layer-remap targets cannot be disabled.
         let effective = state.effective_profile_id();
         let cfg = state.config.lock();
         if let Some(profile) = cfg.profile(&effective) {
-            if let Some(rule) = crate::profiles::remap_participant(profile, &code) {
-                return Err(format!(
-                    "{code} is used by remap rule {} -> {}; remove the rule first",
-                    rule.from, rule.to
-                ));
-            }
-            // S9: the same for macros and layers. A disabled trigger or
-            // switch key would go dead; a disabled macro step would be
-            // silently dropped by the injected lane (the hook consumes
-            // injected input for disabled keys); a disabled layer-remap
-            // target would be dropped the same way (a disabled source
-            // still fires in the layer — the layer re-enables it).
-            for m in &profile.macros {
-                if m.trigger == code {
-                    return Err(format!(
-                        "{code} triggers macro \"{}\"; delete the macro first",
-                        m.name
-                    ));
-                }
-                if m.cancel_key == code {
-                    return Err(format!(
-                        "{code} cancels macro \"{}\"; change its cancel key first",
-                        m.name
-                    ));
-                }
-                if m.steps.iter().any(|s| s.key == code) {
-                    return Err(format!(
-                        "{code} is a step of macro \"{}\"; remove the step first",
-                        m.name
-                    ));
-                }
-            }
-            for l in &profile.layers {
-                if l.switch_key == code {
-                    return Err(format!(
-                        "{code} switches layer \"{}\"; delete the layer first",
-                        l.name
-                    ));
-                }
-                // Only the target side: a layer remap whose *source* is
-                // disabled still fires while the layer is active (the
-                // layer re-enables it), but a disabled *target* would
-                // be dropped by the injected lane, so the rule would
-                // type nothing.
-                if l.remappings.iter().any(|r| r.to == code) {
-                    return Err(format!(
-                        "{code} is the target of a remap rule in layer \"{}\"; remove the rule first",
-                        l.name
-                    ));
-                }
-            }
+            crate::profiles::validate_disable_key(profile, &code)?;
         }
         drop(cfg);
     }
@@ -418,6 +367,9 @@ pub fn enable_all_keys(app: AppHandle, state: State<AppState>) -> Result<StateCh
 #[tauri::command]
 pub fn set_cat_lock(app: AppHandle, state: State<AppState>, locked: bool) -> Result<CatLockPayload, String> {
     let entered = state.safety_epoch();
+    // A manual toggle supersedes any agent TTL timer: the timer must
+    // never release a lock the user set by hand afterwards.
+    state.agent_writes.lock().invalidate_cat_lock_timer();
     state.controller.set_cat_lock(locked);
     if locked {
         // S9: Cat Lock blocks the macro's injected steps at the hook, so

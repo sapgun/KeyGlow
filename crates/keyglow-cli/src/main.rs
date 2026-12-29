@@ -1,13 +1,16 @@
-//! keyglow-cli: the agent-native surface of KeyGlow (stage 1, read-only).
+//! keyglow-cli: the agent-native surface of KeyGlow (stage 2).
 //!
 //! Talks NDJSON to the running app over the per-session named pipe
 //! (`\\.\pipe\KeyGlow.v1.<session-id>`). Human output by default,
 //! `--json` for machines. `watch` always streams NDJSON events.
 //! `schema` answers from embedded copies and works with the app closed.
+//! Writes go through plan preview/apply (dry-run diff first) or the
+//! direct single-operation commands; every write returns a change
+//! receipt and config changes are undoable by change id.
 //!
-//! Exit codes: 0 success, 2 usage/validation, 3 boundary refusal
-//! (unknown or forbidden method), 4 app not running, 1 other errors.
-//! Structured errors go to stderr as one JSON object.
+//! Exit codes: 0 success, 2 usage/validation/conflict, 3 boundary
+//! refusal (unknown or forbidden method), 4 app not running, 1 other
+//! errors. Structured errors go to stderr as one JSON object.
 
 use keyglow_protocol::{
     encode_frame, ErrorCode, Request, Response, StructuredError, PROTOCOL_VERSION,
@@ -20,98 +23,211 @@ const SETTINGS_SCHEMA: &str = include_str!("../../../docs/schema/settings.schema
 const PROTOCOL_SCHEMA: &str = include_str!("../../../docs/schema/protocol.schema.json");
 
 const USAGE: &str = "\
-keyglow-cli - KeyGlow agent-native CLI (stage 1, read-only)
+keyglow-cli - KeyGlow agent-native CLI (stage 2: reads + validated writes)
 
 USAGE:
     keyglow-cli <command> [--json]
 
-COMMANDS:
+READ COMMANDS:
     status        Runtime state: hook, effective profile, Cat Lock, layer
     devices       Observed keyboards (identity only, no key data)
     watch         Stream state-meta events as NDJSON (Ctrl+C to stop)
     doctor        No-keylog diagnostics with observed/inferred evidence
     schema [settings|protocol]
                   Print the published JSON Schema (embedded, app not needed)
-    capabilities  Protocol version, methods, and features
+    capabilities  Protocol version, methods, operations, boundaries
+
+WRITE COMMANDS:
+    plan preview [--file plan.json]
+                  Validate a plan and print the diff (no changes made).
+                  Plan JSON comes from --file, or stdin without --file:
+                  {\"operations\":[{\"op\":\"key.disable\",\"key\":\"MetaLeft\"}]}
+                  Operations: key.disable, key.enable, remap.set,
+                  remap.delete, profile.activate, profile.resume_auto,
+                  cat_lock.enable. Macro/layer operations do not exist yet.
+    plan apply --plan-id ID --expected-revision N [--request-id ID]
+                  Apply a previewed plan. expected-revision is the
+                  preview baseRevision; request-id is an idempotency
+                  key (generated when omitted, printed in the receipt).
+    undo --change-id ID [--request-id ID]
+                  Undo one applied change (restores the fields it touched)
+    profile activate <id> [--pinned|--auto] [--request-id ID]
+                  pinned = manual override (default); auto = selection
+                  becomes the fallback and automation resumes
+    profile resume-auto [--request-id ID]
+                  Clear manual override + safety pause, re-evaluate app
+    cat-lock enable [--ttl SECONDS] [--request-id ID]
+                  Enable Cat Lock only (max ttl 3600). Release stays
+                  with the GUI button or the physical emergency chord.
 
 OPTIONS:
     --json        Machine-readable JSON output (watch is always NDJSON)
     -h, --help    This help
 
 EXIT CODES:
-    0 success, 2 usage/validation, 3 boundary refusal,
+    0 success, 2 usage/validation/conflict, 3 boundary refusal,
     4 app not running, 1 other errors
 
-Stage 1 is read-only by design: there is no command to unlock, release
-Cat Lock, reset the safety epoch, or inject keys. See
-docs/AGENT-NATIVE.md in the KeyGlow repository.
+Boundaries by design: no command can emergency-unlock, release
+Cat Lock, reset the safety epoch, or inject keys, and no keystroke
+data is exposed. See docs/AGENT-NATIVE.md in the KeyGlow repository.
 ";
 
 #[derive(Clone, Debug, PartialEq)]
+enum Command {
+    Status,
+    Devices,
+    Watch,
+    Doctor,
+    Capabilities,
+    Schema(String),
+    Help,
+    PlanPreview {
+        file: Option<String>,
+    },
+    PlanApply {
+        plan_id: String,
+        expected_revision: u64,
+        request_id: Option<String>,
+    },
+    Undo {
+        change_id: String,
+        request_id: Option<String>,
+    },
+    ProfileActivate {
+        id: String,
+        mode: String,
+        request_id: Option<String>,
+    },
+    ProfileResumeAuto {
+        request_id: Option<String>,
+    },
+    CatLockEnable {
+        ttl_sec: Option<u64>,
+        request_id: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
 struct Args {
-    command: String,
-    arg: Option<String>,
+    command: Command,
     json: bool,
+}
+
+fn usage_error(message: impl Into<String>) -> StructuredError {
+    StructuredError::new(ErrorCode::InvalidRequest, message)
 }
 
 fn parse_args(argv: &[String]) -> Result<Args, StructuredError> {
     let mut json = false;
     let mut positional: Vec<String> = Vec::new();
-    for arg in argv {
+    let mut options: std::collections::HashMap<String, String> = Default::default();
+    let mut flags: Vec<String> = Vec::new();
+    let mut iter = argv.iter();
+    while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--json" => json = true,
             "-h" | "--help" => positional.push("help".to_string()),
+            "--pinned" | "--auto" => flags.push(arg.clone()),
+            "--file"
+            | "--plan-id"
+            | "--expected-revision"
+            | "--request-id"
+            | "--change-id"
+            | "--ttl" => {
+                let value = iter
+                    .next()
+                    .ok_or_else(|| usage_error(format!("{arg} requires a value")))?;
+                options.insert(arg.clone(), value.clone());
+            }
             other if other.starts_with('-') => {
-                return Err(StructuredError::new(
-                    ErrorCode::InvalidRequest,
-                    format!("unknown option: {other}"),
-                ));
+                return Err(usage_error(format!("unknown option: {other}")));
             }
             other => positional.push(other.to_string()),
         }
     }
-    let Some(command) = positional.first().cloned() else {
-        return Err(StructuredError::new(
-            ErrorCode::InvalidRequest,
-            "missing command (try --help)",
-        ));
-    };
-    match command.as_str() {
-        "status" | "devices" | "watch" | "doctor" | "capabilities" | "help" => {
-            if positional.len() > 1 {
-                return Err(StructuredError::new(
-                    ErrorCode::InvalidRequest,
-                    format!("{command} takes no argument"),
-                ));
-            }
-            Ok(Args {
-                command,
-                arg: None,
-                json,
-            })
+    let words: Vec<&str> = positional.iter().map(String::as_str).collect();
+    let request_id = options.get("--request-id").cloned();
+    let command = match words.as_slice() {
+        ["status"] => Command::Status,
+        ["devices"] => Command::Devices,
+        ["watch"] => Command::Watch,
+        ["doctor"] => Command::Doctor,
+        ["capabilities"] => Command::Capabilities,
+        ["help"] => Command::Help,
+        ["schema"] => Command::Schema("settings".into()),
+        ["schema", name] if matches!(*name, "settings" | "protocol") => {
+            Command::Schema(name.to_string())
         }
-        "schema" => {
-            let name = positional
-                .get(1)
+        ["plan", "preview"] => Command::PlanPreview {
+            file: options.get("--file").cloned(),
+        },
+        ["plan", "apply"] => {
+            let plan_id = options
+                .get("--plan-id")
                 .cloned()
-                .unwrap_or_else(|| "settings".into());
-            if positional.len() > 2 || !matches!(name.as_str(), "settings" | "protocol") {
-                return Err(StructuredError::new(
-                    ErrorCode::InvalidRequest,
-                    "schema expects [settings|protocol]",
-                ));
+                .ok_or_else(|| usage_error("plan apply requires --plan-id ID"))?;
+            let expected_revision = options
+                .get("--expected-revision")
+                .ok_or_else(|| {
+                    usage_error(
+                        "plan apply requires --expected-revision N (the preview baseRevision)",
+                    )
+                })?
+                .parse::<u64>()
+                .map_err(|_| usage_error("--expected-revision must be a non-negative integer"))?;
+            Command::PlanApply {
+                plan_id,
+                expected_revision,
+                request_id,
             }
-            Ok(Args {
-                command,
-                arg: Some(name),
-                json,
-            })
         }
-        other => Err(StructuredError::new(
-            ErrorCode::InvalidRequest,
-            format!("unknown command: {other} (try --help)"),
-        )),
-    }
+        ["undo"] => {
+            let change_id = options
+                .get("--change-id")
+                .cloned()
+                .ok_or_else(|| usage_error("undo requires --change-id ID"))?;
+            Command::Undo {
+                change_id,
+                request_id,
+            }
+        }
+        ["profile", "activate", id] => {
+            let pinned = flags.iter().any(|f| f == "--pinned");
+            let auto = flags.iter().any(|f| f == "--auto");
+            if pinned && auto {
+                return Err(usage_error("--pinned and --auto are mutually exclusive"));
+            }
+            Command::ProfileActivate {
+                id: id.to_string(),
+                mode: if auto { "auto" } else { "pinned" }.into(),
+                request_id,
+            }
+        }
+        ["profile", "resume-auto"] => Command::ProfileResumeAuto { request_id },
+        ["cat-lock", "enable"] => {
+            let ttl_sec = match options.get("--ttl") {
+                Some(value) => Some(
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| usage_error("--ttl must be a positive integer (seconds)"))?,
+                ),
+                None => None,
+            };
+            Command::CatLockEnable {
+                ttl_sec,
+                request_id,
+            }
+        }
+        [] => return Err(usage_error("missing command (try --help)")),
+        other => {
+            return Err(usage_error(format!(
+                "unknown command: {} (try --help)",
+                other.join(" ")
+            )))
+        }
+    };
+    Ok(Args { command, json })
 }
 
 /// NDJSON client over any duplex stream. The pipe is one transport;
@@ -257,11 +373,17 @@ fn print_result(args: &Args, value: &Value) {
         );
         return;
     }
-    match args.command.as_str() {
-        "status" => print_status(value),
-        "devices" => print_devices(value),
-        "doctor" => print_doctor(value),
-        "capabilities" => print_capabilities(value),
+    match &args.command {
+        Command::Status => print_status(value),
+        Command::Devices => print_devices(value),
+        Command::Doctor => print_doctor(value),
+        Command::Capabilities => print_capabilities(value),
+        Command::PlanPreview { .. } => print_preview(value),
+        Command::PlanApply { .. }
+        | Command::Undo { .. }
+        | Command::ProfileActivate { .. }
+        | Command::ProfileResumeAuto { .. }
+        | Command::CatLockEnable { .. } => print_receipt(value),
         _ => println!(
             "{}",
             serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
@@ -431,50 +553,152 @@ fn print_capabilities(v: &Value) {
     };
     println!("methods: {}", join("methods"));
     println!("features: {}", join("features"));
+    println!("operations: {}", join("operations"));
+    println!("forbidden: {}", join("forbidden"));
+}
+
+fn print_preview(v: &Value) {
+    println!(
+        "plan {} (base revision {}, expires in {}s, {} change(s), undoable: {})",
+        s(v, "planId"),
+        n(v, "baseRevision"),
+        n(v, "expiresInSec"),
+        n(v, "changeCount"),
+        b(v, "undoable")
+    );
+    let empty = Vec::new();
+    for entry in v.get("diff").and_then(Value::as_array).unwrap_or(&empty) {
+        println!(
+            "  {} {}",
+            if b(entry, "changed") { "+" } else { "=" },
+            s(entry, "summary")
+        );
+    }
+    for check in v
+        .get("invariants")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty)
+    {
+        println!(
+            "  [{}] {}: {}",
+            if b(check, "ok") { "ok" } else { "FAIL" },
+            s(check, "name"),
+            s(check, "detail")
+        );
+    }
+    println!(
+        "apply with: keyglow-cli plan apply --plan-id {} --expected-revision {}",
+        s(v, "planId"),
+        n(v, "baseRevision")
+    );
+}
+
+fn print_receipt(v: &Value) {
+    println!("{}", s(v, "summary"));
+    println!(
+        "change {} revision {} -> {} ({} change(s))",
+        s(v, "changeId"),
+        n(v, "baseRevision"),
+        n(v, "resultRevision"),
+        n(v, "changeCount")
+    );
+    println!(
+        "accepted {} applied {} persisted {}{}",
+        b(v, "accepted"),
+        b(v, "applied"),
+        b(v, "persisted"),
+        match v.get("persistErrorKind").and_then(Value::as_str) {
+            Some(kind) => format!(" ({kind}; runtime state is still authoritative)"),
+            None => String::new(),
+        }
+    );
+    if b(v, "undoable") {
+        println!(
+            "undo with: keyglow-cli undo --change-id {}",
+            s(v, "changeId")
+        );
+    } else {
+        println!("not undoable");
+    }
+}
+
+/// Read a plan document from --file or stdin and extract the
+/// operations array. Accepts {"operations":[...]} or a bare array.
+fn read_plan_operations(file: &Option<String>) -> Result<Value, StructuredError> {
+    let text = match file {
+        Some(path) if path != "-" => std::fs::read_to_string(path)
+            .map_err(|err| usage_error(format!("cannot read plan file {path}: {err}")))?,
+        _ => {
+            let mut text = String::new();
+            std::io::stdin()
+                .read_to_string(&mut text)
+                .map_err(|err| io_error("read plan from stdin failed", err))?;
+            text
+        }
+    };
+    let document: Value = serde_json::from_str(&text)
+        .map_err(|err| usage_error(format!("plan is not valid JSON: {err}")))?;
+    if document.is_array() {
+        return Ok(document);
+    }
+    document.get("operations").cloned().ok_or_else(|| {
+        usage_error("plan JSON must be an operations array or {\"operations\":[...]}")
+    })
+}
+
+fn generate_request_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("cli-{}-{nanos:x}", std::process::id())
 }
 
 fn run(args: &Args) -> Result<(), StructuredError> {
-    if args.command == "help" {
-        print!("{USAGE}");
-        return Ok(());
-    }
-    if args.command == "schema" {
-        let text = match args.arg.as_deref() {
-            Some("protocol") => PROTOCOL_SCHEMA,
-            _ => SETTINGS_SCHEMA,
-        };
-        print!("{text}");
-        if !text.ends_with('\n') {
-            println!();
+    match &args.command {
+        Command::Help => {
+            print!("{USAGE}");
+            return Ok(());
         }
-        return Ok(());
+        Command::Schema(name) => {
+            let text = match name.as_str() {
+                "protocol" => PROTOCOL_SCHEMA,
+                _ => SETTINGS_SCHEMA,
+            };
+            print!("{text}");
+            if !text.ends_with('\n') {
+                println!();
+            }
+            return Ok(());
+        }
+        _ => {}
     }
 
     let stream = connect()?;
     let mut client = Client::new(stream);
     let caps = client.hello()?;
 
-    match args.command.as_str() {
-        "capabilities" => {
+    match &args.command {
+        Command::Capabilities => {
             print_result(args, &caps);
             Ok(())
         }
-        "status" => {
+        Command::Status => {
             let value = client.call("status", Value::Null)?;
             print_result(args, &value);
             Ok(())
         }
-        "devices" => {
+        Command::Devices => {
             let value = client.call("devices.list", Value::Null)?;
             print_result(args, &value);
             Ok(())
         }
-        "doctor" => {
+        Command::Doctor => {
             let value = client.call("doctor", Value::Null)?;
             print_result(args, &value);
             Ok(())
         }
-        "watch" => {
+        Command::Watch => {
             let snapshot = client.call("events.subscribe", Value::Null)?;
             // First line: the subscribe response carries the snapshot,
             // so a consumer can start from a consistent state and then
@@ -492,10 +716,82 @@ fn run(args: &Args) -> Result<(), StructuredError> {
                     .map_err(|err| io_error("write event stream failed", err))?;
             }
         }
-        other => Err(StructuredError::new(
-            ErrorCode::InvalidRequest,
-            format!("unknown command: {other}"),
-        )),
+        Command::PlanPreview { file } => {
+            let operations = read_plan_operations(file)?;
+            // Local shape check first, so a boundary or unknown
+            // operation fails with the same code the server would use.
+            keyglow_protocol::parse_operations(&operations)?;
+            let value = client.call("plan.preview", json!({"operations": operations}))?;
+            print_result(args, &value);
+            Ok(())
+        }
+        Command::PlanApply {
+            plan_id,
+            expected_revision,
+            request_id,
+        } => {
+            let request_id = request_id.clone().unwrap_or_else(generate_request_id);
+            let value = client.call(
+                "plan.apply",
+                json!({
+                    "planId": plan_id,
+                    "expectedRevision": expected_revision,
+                    "requestId": request_id,
+                }),
+            )?;
+            print_result(args, &value);
+            Ok(())
+        }
+        Command::Undo {
+            change_id,
+            request_id,
+        } => {
+            let mut params = json!({"changeId": change_id});
+            if let Some(request_id) = request_id {
+                params["requestId"] = json!(request_id);
+            }
+            let value = client.call("change.undo", params)?;
+            print_result(args, &value);
+            Ok(())
+        }
+        Command::ProfileActivate {
+            id,
+            mode,
+            request_id,
+        } => {
+            let mut params = json!({"profileId": id, "mode": mode});
+            if let Some(request_id) = request_id {
+                params["requestId"] = json!(request_id);
+            }
+            let value = client.call("profiles.activate", params)?;
+            print_result(args, &value);
+            Ok(())
+        }
+        Command::ProfileResumeAuto { request_id } => {
+            let mut params = json!({});
+            if let Some(request_id) = request_id {
+                params["requestId"] = json!(request_id);
+            }
+            let value = client.call("profiles.resume_auto", params)?;
+            print_result(args, &value);
+            Ok(())
+        }
+        Command::CatLockEnable {
+            ttl_sec,
+            request_id,
+        } => {
+            let mut params = json!({});
+            if let Some(ttl_sec) = ttl_sec {
+                params["ttlSec"] = json!(ttl_sec);
+            }
+            if let Some(request_id) = request_id {
+                params["requestId"] = json!(request_id);
+            }
+            let value = client.call("cat_lock.enable", params)?;
+            print_result(args, &value);
+            Ok(())
+        }
+        Command::Help | Command::Schema(_) => unreachable!("handled above"),
     }
 }
 
@@ -523,14 +819,97 @@ mod tests {
     #[test]
     fn parse_args_accepts_commands_and_json_anywhere() {
         let args = parse_args(&["status".into(), "--json".into()]).unwrap();
-        assert_eq!(args.command, "status");
+        assert_eq!(args.command, Command::Status);
         assert!(args.json);
         let args = parse_args(&["--json".into(), "devices".into()]).unwrap();
-        assert_eq!(args.command, "devices");
+        assert_eq!(args.command, Command::Devices);
         let args = parse_args(&["schema".into()]).unwrap();
-        assert_eq!(args.arg.as_deref(), Some("settings"));
+        assert_eq!(args.command, Command::Schema("settings".into()));
         let args = parse_args(&["schema".into(), "protocol".into()]).unwrap();
-        assert_eq!(args.arg.as_deref(), Some("protocol"));
+        assert_eq!(args.command, Command::Schema("protocol".into()));
+    }
+
+    #[test]
+    fn parse_args_accepts_write_commands() {
+        let args = parse_args(&[
+            "plan".into(),
+            "preview".into(),
+            "--file".into(),
+            "p.json".into(),
+        ])
+        .unwrap();
+        assert_eq!(
+            args.command,
+            Command::PlanPreview {
+                file: Some("p.json".into())
+            }
+        );
+        let args = parse_args(&[
+            "plan".into(),
+            "apply".into(),
+            "--plan-id".into(),
+            "plan-1".into(),
+            "--expected-revision".into(),
+            "7".into(),
+            "--request-id".into(),
+            "req-1".into(),
+        ])
+        .unwrap();
+        assert_eq!(
+            args.command,
+            Command::PlanApply {
+                plan_id: "plan-1".into(),
+                expected_revision: 7,
+                request_id: Some("req-1".into()),
+            }
+        );
+        let args = parse_args(&["undo".into(), "--change-id".into(), "change-1".into()]).unwrap();
+        assert_eq!(
+            args.command,
+            Command::Undo {
+                change_id: "change-1".into(),
+                request_id: None,
+            }
+        );
+        let args = parse_args(&["profile".into(), "activate".into(), "gaming".into()]).unwrap();
+        assert_eq!(
+            args.command,
+            Command::ProfileActivate {
+                id: "gaming".into(),
+                mode: "pinned".into(),
+                request_id: None,
+            }
+        );
+        let args = parse_args(&[
+            "profile".into(),
+            "activate".into(),
+            "gaming".into(),
+            "--auto".into(),
+        ])
+        .unwrap();
+        assert!(matches!(
+            args.command,
+            Command::ProfileActivate { ref mode, .. } if mode == "auto"
+        ));
+        let args = parse_args(&["profile".into(), "resume-auto".into()]).unwrap();
+        assert_eq!(
+            args.command,
+            Command::ProfileResumeAuto { request_id: None }
+        );
+        let args = parse_args(&[
+            "cat-lock".into(),
+            "enable".into(),
+            "--ttl".into(),
+            "600".into(),
+        ])
+        .unwrap();
+        assert_eq!(
+            args.command,
+            Command::CatLockEnable {
+                ttl_sec: Some(600),
+                request_id: None,
+            }
+        );
     }
 
     #[test]
@@ -541,6 +920,32 @@ mod tests {
             vec!["status".into(), "extra".into()],
             vec!["schema".into(), "bogus".into()],
             vec!["--bogus".into()],
+            vec!["plan".into()],
+            vec!["plan".into(), "apply".into()],
+            vec![
+                "plan".into(),
+                "apply".into(),
+                "--plan-id".into(),
+                "p".into(),
+                "--expected-revision".into(),
+                "soon".into(),
+            ],
+            vec!["undo".into()],
+            vec!["profile".into(), "activate".into()],
+            vec![
+                "profile".into(),
+                "activate".into(),
+                "gaming".into(),
+                "--pinned".into(),
+                "--auto".into(),
+            ],
+            vec!["cat-lock".into(), "disable".into()],
+            vec![
+                "cat-lock".into(),
+                "enable".into(),
+                "--ttl".into(),
+                "soon".into(),
+            ],
         ] {
             let err = parse_args(&argv).unwrap_err();
             assert_eq!(err.code, ErrorCode::InvalidRequest, "{argv:?}");
@@ -563,29 +968,108 @@ mod tests {
         );
     }
 
-    /// Minimal in-memory protocol server over loopback TCP: answers
-    /// hello/status, refuses everything else as unknown_method.
+    /// Minimal in-memory protocol server over loopback TCP with the
+    /// stage-2 write flow: preview issues a plan at revision 5,
+    /// apply enforces expectedRevision (conflict otherwise) and is
+    /// idempotent on requestId, undo returns a receipt, boundary
+    /// names are forbidden, everything else is unknown_method.
     fn mock_server() -> TcpStream {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream);
+            let mut applied_request: Option<String> = None;
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap() == 0 {
                     break;
                 }
                 let req: Request = serde_json::from_str(line.trim()).unwrap();
+                let receipt = |request_id: &Value| {
+                    json!({
+                        "changeId": "change-1",
+                        "requestId": request_id,
+                        "baseRevision": 5,
+                        "resultRevision": 6,
+                        "summary": "disable MetaLeft on default",
+                        "changeCount": 1,
+                        "undoable": true,
+                        "accepted": true,
+                        "applied": true,
+                        "persisted": true,
+                        "appliedAt": 0
+                    })
+                };
                 let resp = match req.method.as_str() {
                     "hello" => Response::ok(
                         req.id,
-                        serde_json::to_value(keyglow_protocol::Capabilities::stage1("0.1.0"))
+                        serde_json::to_value(keyglow_protocol::Capabilities::current("0.1.0"))
                             .unwrap(),
                     ),
                     "status" => Response::ok(
                         req.id,
                         json!({"effectiveProfileId": "default", "hookActive": true}),
+                    ),
+                    "plan.preview" => Response::ok(
+                        req.id,
+                        json!({
+                            "planId": "plan-1",
+                            "baseRevision": 5,
+                            "expiresInSec": 300,
+                            "changeCount": 1,
+                            "diff": [],
+                            "invariants": [],
+                            "undoable": true
+                        }),
+                    ),
+                    "plan.apply" => {
+                        let request_id = req
+                            .params
+                            .get("requestId")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                        if applied_request.as_deref() == Some(request_id.as_str()) {
+                            // Idempotent retry: original receipt.
+                            Response::ok(req.id, receipt(&json!(request_id)))
+                        } else if req.params.get("expectedRevision").and_then(Value::as_u64)
+                            != Some(5)
+                        {
+                            Response::err(
+                                req.id,
+                                StructuredError::new(
+                                    ErrorCode::Conflict,
+                                    "state changed since preview",
+                                ),
+                            )
+                        } else {
+                            applied_request = Some(request_id.clone());
+                            Response::ok(req.id, receipt(&json!(request_id)))
+                        }
+                    }
+                    "change.undo" => Response::ok(
+                        req.id,
+                        json!({
+                            "changeId": "change-2",
+                            "undoesChangeId": req.params.get("changeId").cloned().unwrap_or(Value::Null),
+                            "baseRevision": 6,
+                            "resultRevision": 7,
+                            "summary": "undo: disable MetaLeft on default",
+                            "changeCount": 1,
+                            "undoable": true,
+                            "accepted": true,
+                            "applied": true,
+                            "persisted": true,
+                            "appliedAt": 0
+                        }),
+                    ),
+                    other if keyglow_protocol::is_forbidden_method(other) => Response::err(
+                        req.id,
+                        StructuredError::new(
+                            ErrorCode::Forbidden,
+                            format!("{other} crosses a boundary"),
+                        ),
                     ),
                     _ => Response::err(
                         req.id,
@@ -608,13 +1092,63 @@ mod tests {
         let mut client = Client::new(mock_server());
         let caps = client.hello().unwrap();
         assert_eq!(caps["protocolVersion"], json!(1));
+        assert!(caps["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "plan.apply"));
         let status = client.call("status", Value::Null).unwrap();
         assert_eq!(status["effectiveProfileId"], json!("default"));
-        // A write attempt in stage 1 is a boundary refusal (exit 3),
-        // not a crash and not a silent success.
-        let err = client.call("profiles.activate", Value::Null).unwrap_err();
-        assert_eq!(err.code, ErrorCode::UnknownMethod);
+        // Boundary names are forbidden (exit 3), not unknown.
+        let err = client.call("cat_lock.disable", Value::Null).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Forbidden);
         assert_eq!(err.code.exit_code(), 3);
+        let err = client.call("emergency.unlock", Value::Null).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Forbidden);
+    }
+
+    #[test]
+    fn client_plan_preview_apply_undo_flow() {
+        let mut client = Client::new(mock_server());
+        client.hello().unwrap();
+        let preview = client
+            .call(
+                "plan.preview",
+                json!({"operations": [{"op": "key.disable", "key": "MetaLeft"}]}),
+            )
+            .unwrap();
+        assert_eq!(preview["planId"], json!("plan-1"));
+        assert_eq!(preview["baseRevision"], json!(5));
+        // Wrong expected revision conflicts (exit 2).
+        let err = client
+            .call(
+                "plan.apply",
+                json!({"planId": "plan-1", "expectedRevision": 9, "requestId": "req-1"}),
+            )
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert_eq!(err.code.exit_code(), 2);
+        // Correct apply, then idempotent retry with the same request id.
+        let receipt = client
+            .call(
+                "plan.apply",
+                json!({"planId": "plan-1", "expectedRevision": 5, "requestId": "req-1"}),
+            )
+            .unwrap();
+        assert_eq!(receipt["changeId"], json!("change-1"));
+        assert_eq!(receipt["persisted"], json!(true));
+        let retry = client
+            .call(
+                "plan.apply",
+                json!({"planId": "plan-1", "expectedRevision": 5, "requestId": "req-1"}),
+            )
+            .unwrap();
+        assert_eq!(retry["changeId"], json!("change-1"));
+        // Undo returns its own receipt naming the undone change.
+        let undone = client
+            .call("change.undo", json!({"changeId": "change-1"}))
+            .unwrap();
+        assert_eq!(undone["undoesChangeId"], json!("change-1"));
     }
 
     #[test]

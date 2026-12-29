@@ -105,6 +105,60 @@ pub fn remap_participant(profile: &Profile, code: &str) -> Option<RemapRule> {
         .cloned()
 }
 
+/// Validate disabling `code` on a profile (shared by the GUI command
+/// and the agent write surface, so both enforce identical rules):
+/// a remap participant, macro trigger/cancel/step, layer switch key,
+/// or layer-remap target cannot be disabled, because the combination
+/// would silently lie (injected input is delivered anyway, or the
+/// trigger/switch would go dead). A layer-remap *source* may be
+/// disabled: the layer re-enables it while active (QMK semantics).
+pub fn validate_disable_key(profile: &Profile, code: &str) -> Result<(), String> {
+    if KeyCode::from_id(code).is_none() {
+        return Err(format!("unknown key: {code}"));
+    }
+    if let Some(rule) = remap_participant(profile, code) {
+        return Err(format!(
+            "{code} is used by remap rule {} -> {}; remove the rule first",
+            rule.from, rule.to
+        ));
+    }
+    for m in &profile.macros {
+        if m.trigger == code {
+            return Err(format!(
+                "{code} triggers macro \"{}\"; delete the macro first",
+                m.name
+            ));
+        }
+        if m.cancel_key == code {
+            return Err(format!(
+                "{code} cancels macro \"{}\"; change its cancel key first",
+                m.name
+            ));
+        }
+        if m.steps.iter().any(|s| s.key == code) {
+            return Err(format!(
+                "{code} is a step of macro \"{}\"; remove the step first",
+                m.name
+            ));
+        }
+    }
+    for l in &profile.layers {
+        if l.switch_key == code {
+            return Err(format!(
+                "{code} switches layer \"{}\"; delete the layer first",
+                l.name
+            ));
+        }
+        if l.remappings.iter().any(|r| r.to == code) {
+            return Err(format!(
+                "{code} is the target of a remap rule in layer \"{}\"; remove the rule first",
+                l.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // S9: macros and layers
 //
