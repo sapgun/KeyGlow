@@ -280,3 +280,160 @@ button {
   color: var(--kg-text);
   border-color: color-mix(in srgb, var(--kg-lime) 40%, transparent);
 }
+
+/* GUI revamp: theme token slot. The stage/keycap colors resolve
+   through --kg-theme-* tokens so a future theme pack can re-skin
+   the stage by overriding one [data-kg-theme] block. Only the
+   graphite-lime default exists today; no theme is implemented. */
+:root {
+  --kg-theme-stage-bg: var(--kg-panel);
+  --kg-theme-stage-border: var(--kg-border);
+  --kg-theme-keycap-top: var(--kg-key-top);
+  --kg-theme-keycap-bottom: var(--kg-key-bottom);
+  --kg-theme-keycap-label: var(--kg-key-label);
+  --kg-theme-glow: var(--kg-lime);
+  --kg-theme-diff: #f2c94c;
+}
+[data-kg-theme="graphite-lime"] {
+  --kg-theme-glow: #b6f25c;
+}
+.kg-stage {
+  background: var(--kg-theme-stage-bg);
+  border-color: var(--kg-theme-stage-border);
+}
+.keycap {
+  background: linear-gradient(
+    180deg,
+    var(--kg-theme-keycap-top) 0%,
+    var(--kg-theme-keycap-bottom) 100%
+  );
+  color: var(--kg-theme-keycap-label);
+}
+.keycap.selected {
+  border-color: var(--kg-theme-glow);
+  box-shadow:
+    0 0 0 1px var(--kg-theme-glow),
+    0 0 14px color-mix(in srgb, var(--kg-theme-glow) 35%, transparent);
+}
+.keycap.diff {
+  border-color: var(--kg-theme-diff);
+  box-shadow:
+    0 0 0 1px var(--kg-theme-diff),
+    0 0 14px color-mix(in srgb, var(--kg-theme-diff) 30%, transparent);
+}
+
+/* Shared revamp controls. Press scale 0.96 / 150ms ease-out and
+   drawer/pop durations follow the better-motion values. */
+.kg-btn,
+.kg-btn-primary,
+.kg-btn-ghost {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid var(--kg-border);
+  background: var(--kg-panel-2);
+  color: var(--kg-text);
+  transition:
+    transform 150ms ease-out,
+    border-color 150ms ease-out,
+    background-color 150ms ease-out;
+}
+.kg-btn:hover {
+  border-color: color-mix(in srgb, var(--kg-lime) 40%, transparent);
+}
+.kg-btn-primary {
+  background: var(--kg-lime);
+  border-color: var(--kg-lime);
+  color: #141a0c;
+  font-weight: 700;
+}
+.kg-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--kg-muted);
+}
+.kg-btn:disabled,
+.kg-btn-primary:disabled,
+.kg-btn-ghost:disabled {
+  opacity: 0.5;
+}
+.kg-press {
+  transition: transform 150ms ease-out;
+}
+.kg-btn:active:not(:disabled),
+.kg-btn-primary:active:not(:disabled),
+.kg-btn-ghost:active:not(:disabled),
+.kg-press:active {
+  transform: scale(0.96);
+}
+.kg-select {
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--kg-border);
+  background: var(--kg-panel);
+  color: var(--kg-text);
+  padding: 0 8px;
+  font-size: 13px;
+  outline: none;
+}
+.kg-select:focus {
+  border-color: color-mix(in srgb, var(--kg-lime) 40%, transparent);
+}
+
+@keyframes kg-drawer-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+.kg-drawer {
+  animation: kg-drawer-in 350ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes kg-pop-in {
+  from {
+    transform: scale(0.98) translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+.kg-pop {
+  animation: kg-pop-in 250ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes kg-toast-in {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.kg-toast {
+  animation: kg-toast-in 250ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kg-drawer,
+  .kg-pop,
+  .kg-toast,
+  .keycap.pressed.stale,
+  .cat-btn.active {
+    animation: none;
+  }
+  .kg-btn,
+  .kg-btn-primary,
+  .kg-btn-ghost,
+  .kg-press,
+  .keycap {
+    transition: none;
+  }
+}

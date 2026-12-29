@@ -55,7 +55,9 @@ KeyGlow is designed around one simple mental model:
 
 ### Visual per-key control
 
-Click any supported key directly on the keyboard graphic to toggle whether Windows receives that input.
+Click any supported key on the fixed keyboard stage to inspect what it does in the current profile, then turn it on or off, remap it, or attach a macro from the inspector. The status bar always shows why the active profile is active (manual pin, app-rule match, or default). First run shows purpose cards (disable a stray key, ready-made remaps, Cat Lock, QMK/VIA import) with a plain-language trust banner; a simple/list density toggle keeps every rule panel one click away, and layout, devices, and the emergency shortcut live in the settings drawer.
+
+Press **Ctrl+K** to ask for a change: pick a preset or build one, review the simulated diff (changed keys light up amber on the stage), then apply or cancel. Applied changes keep an undo. The same validated plan service backs the agent CLI, and emergency-unlock changes are refused with the physical-only policy.
 
 ### Real-time key glow
 

@@ -5,12 +5,14 @@ interface KeyboardKeyProps {
   keyDef: KeyDef;
   state: VisualKeyState;
   stale?: boolean;
+  selected?: boolean;
+  diff?: boolean;
   unit: number;
   gap: number;
   onToggle: (code: string) => void;
 }
 
-export function KeyboardKey({ keyDef, state, stale, unit, gap, onToggle }: KeyboardKeyProps) {
+export function KeyboardKey({ keyDef, state, stale, selected, diff, unit, gap, onToggle }: KeyboardKeyProps) {
   const t = useT();
   const width = Math.max(28, keyDef.w * unit - gap);
   const height = Math.max(28, keyDef.h * unit - gap);
@@ -23,6 +25,8 @@ export function KeyboardKey({ keyDef, state, stale, unit, gap, onToggle }: Keybo
     "keycap",
     unsupported ? "unsupported" : state,
     stale && !unsupported ? "stale" : "",
+    selected && !unsupported ? "selected" : "",
+    diff && !unsupported ? "diff" : "",
   ].join(" ");
 
   const stateLabel =

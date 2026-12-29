@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type {
+  AgentError,
   AppProfileStatus,
+  ChangeReceipt,
   AppRule,
   AppSnapshot,
   AutoSwitchedPayload,
@@ -13,6 +15,8 @@ import type {
   LayerDef,
   MacroDef,
   MatchReason,
+  PlanOperation,
+  PlanPreview,
   Profile,
   RemapRule,
 } from "../types/keyboard";
@@ -202,6 +206,25 @@ interface AppStore {
   verifyHeldKey: (code: string) => Promise<void>;
   resyncPressed: () => Promise<void>;
   clearPressTracking: () => void;
+  /** GUI revamp: simple (cards/inspector) vs list (all panels). */
+  density: "simple" | "list";
+  setDensity: (density: "simple" | "list") => void;
+  /** GUI revamp: key shown in the inspector, if any. */
+  selectedKey: string | null;
+  selectKey: (code: string | null) => void;
+  /** GUI revamp: trust banner dismissed (persisted locally). */
+  trustDismissed: boolean;
+  dismissTrust: () => void;
+  /** GUI revamp: transient toast with optional undo. */
+  toast: { id: number; text: string; undoChangeId: string | null; undoKey: string | null } | null;
+  showToast: (text: string, undo?: { changeId?: string; key?: string }) => void;
+  clearToast: () => void;
+  /** Ctrl+K: preview a structured plan (no side effects). */
+  previewPlan: (operations: PlanOperation[]) => Promise<PlanPreview>;
+  /** Ctrl+K: apply a previewed plan; hydrates after success. */
+  applyPlan: (preview: PlanPreview) => Promise<ChangeReceipt>;
+  /** Ctrl+K: undo one applied change; hydrates after success. */
+  undoChange: (changeId: string) => Promise<ChangeReceipt>;
   clearEmergency: () => void;
   showEmergency: (payload: EmergencyPayload) => void;
 }
@@ -1043,6 +1066,57 @@ export const useAppStore = create<AppStore>((set, get) => {
     set({ pressedKeys: [], staleKeys: [] });
   },
 
+  density:
+    typeof localStorage !== "undefined" && localStorage.getItem("keyglow-density") === "list"
+      ? "list"
+      : "simple",
+  setDensity: (density) => {
+    try {
+      localStorage.setItem("keyglow-density", density);
+    } catch {
+      // Density is a view preference; failing to persist it is fine.
+    }
+    set({ density });
+  },
+  selectedKey: null,
+  selectKey: (code) => set({ selectedKey: code }),
+  trustDismissed:
+    typeof localStorage !== "undefined" &&
+    localStorage.getItem("keyglow-trust-dismissed") === "1",
+  dismissTrust: () => {
+    try {
+      localStorage.setItem("keyglow-trust-dismissed", "1");
+    } catch {
+      // Best effort only.
+    }
+    set({ trustDismissed: true });
+  },
+  toast: null,
+  showToast: (text, undo) =>
+    set({
+      toast: {
+        id: Date.now(),
+        text,
+        undoChangeId: undo?.changeId ?? null,
+        undoKey: undo?.key ?? null,
+      },
+    }),
+  clearToast: () => set({ toast: null }),
+  previewPlan: async (operations) => api.agentPlanPreview(operations),
+  applyPlan: async (preview) => {
+    const receipt = await api.agentPlanApply(
+      preview.planId,
+      preview.baseRevision,
+      `gui-${preview.planId}`,
+    );
+    await get().hydrate();
+    return receipt;
+  },
+  undoChange: async (changeId) => {
+    const receipt = await api.agentChangeUndo(changeId, `gui-undo-${changeId}`);
+    await get().hydrate();
+    return receipt;
+  },
   clearEmergency: () => set({ emergencyNotice: false }),
   showEmergency: (payload) => {
     // HF-05: an emergency invalidates every in-flight command response, so
@@ -1062,3 +1136,5 @@ export const useAppStore = create<AppStore>((set, get) => {
     });
   },
 }});
+
+export type { AgentError };

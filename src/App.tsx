@@ -1,20 +1,23 @@
 import { useEffect, useState } from "react";
 import { Keyboard } from "./components/Keyboard/Keyboard";
+import { AgentBar } from "./components/AgentBar";
 import { AppRulesPanel } from "./components/AppRulesPanel";
-import { DevicesPanel } from "./components/DevicesPanel";
 import { RemapPanel } from "./components/RemapPanel";
 import { MacroPanel } from "./components/MacroPanel";
 import { LayerPanel } from "./components/LayerPanel";
 import { QmkImportDialog } from "./components/QmkImportDialog";
-import { LayoutSelector } from "./components/LayoutSelector";
 import { LayoutImportDialog } from "./components/LayoutImportDialog";
 import { Onboarding } from "./components/Onboarding";
-import { ProfileSelector } from "./components/ProfileSelector";
+import { KeyInspector } from "./components/KeyInspector";
+import { SettingsDrawer } from "./components/SettingsDrawer";
+import { StartCards } from "./components/StartCards";
+import { StatusHeader } from "./components/StatusHeader";
+import { Toast } from "./components/Toast";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
 import { CatLockButton } from "./components/CatLockButton";
-import { EmergencyShortcutSettings } from "./components/EmergencyShortcutSettings";
 import { getLayout, layoutHint, layoutName, profileLabel } from "./lib/layouts";
+import { hasAnyRules } from "./lib/gui-model";
 import * as api from "./lib/tauri";
 import { useAppStore } from "./stores/appStore";
 import { useLocale, useT } from "./hooks/useT";
@@ -27,6 +30,22 @@ export default function App() {
   const profile = store.profiles.find((item) => item.id === store.profileId);
   const [importOpen, setImportOpen] = useState(false);
   const [qmkOpen, setQmkOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [diffKeys, setDiffKeys] = useState<string[]>([]);
+  const [workTab, setWorkTab] = useState<"remap" | "appRules" | "macros" | "layers" | null>(null);
+
+  // Ctrl+K opens the agent bar from anywhere in the window.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setAgentOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -173,44 +192,138 @@ export default function App() {
     );
   }
 
+  const profileName = profile ? profileLabel(profile, locale) : t("profile.default");
+  const showStartCards =
+    store.density === "simple" && !hasAnyRules(store.profiles, store.appRules.length);
+
+  const toggleWithToast = (code: string) => {
+    const wasDisabled = store.disabledKeys.includes(code);
+    const label = layout.keys.find((k) => k.code === code)?.label || code;
+    void store.toggleKey(code).then(() => {
+      store.showToast(
+        t(wasDisabled ? "toastKeyOn" : "toastKeyOff", { key: label, profile: profileName }),
+        { key: code },
+      );
+    });
+  };
+
+  const undoToast = () => {
+    const toast = store.toast;
+    if (!toast) return;
+    store.clearToast();
+    if (toast.undoChangeId) {
+      void store
+        .undoChange(toast.undoChangeId)
+        .then((receipt) => store.showToast(t("toastUndone", { summary: receipt.summary })))
+        .catch(() => {});
+    } else if (toast.undoKey) {
+      void store.toggleKey(toast.undoKey);
+    }
+  };
+
+  const panels = (
+    <>
+      <RemapPanel
+        rules={profile?.remappings ?? []}
+        layout={layout}
+        onSave={store.saveRemapRule}
+        onDelete={store.removeRemapRule}
+      />
+      <AppRulesPanel
+        rules={store.appRules}
+        profiles={store.profiles}
+        autoEnabled={store.autoProfileEnabled}
+        paused={store.autoProfilePaused}
+        matchReason={store.matchReason}
+        activeExe={store.activeExe}
+        activeProfileId={store.profileId}
+        onSave={store.saveAppRule}
+        onDelete={store.removeAppRule}
+        onToggleAuto={store.setAutoProfileEnabled}
+        onResume={store.resumeAuto}
+      />
+      <MacroPanel
+        macros={profile?.macros ?? []}
+        layout={layout}
+        onSave={store.saveMacro}
+        onDelete={store.removeMacro}
+      />
+      <LayerPanel
+        layers={profile?.layers ?? []}
+        activeLayerId={store.activeLayerId}
+        layout={layout}
+        onSave={store.saveLayer}
+        onDelete={store.removeLayer}
+      />
+    </>
+  );
+
+  const tabPanel =
+    workTab === "remap" ? (
+      <RemapPanel
+        rules={profile?.remappings ?? []}
+        layout={layout}
+        onSave={store.saveRemapRule}
+        onDelete={store.removeRemapRule}
+      />
+    ) : workTab === "appRules" ? (
+      <AppRulesPanel
+        rules={store.appRules}
+        profiles={store.profiles}
+        autoEnabled={store.autoProfileEnabled}
+        paused={store.autoProfilePaused}
+        matchReason={store.matchReason}
+        activeExe={store.activeExe}
+        activeProfileId={store.profileId}
+        onSave={store.saveAppRule}
+        onDelete={store.removeAppRule}
+        onToggleAuto={store.setAutoProfileEnabled}
+        onResume={store.resumeAuto}
+      />
+    ) : workTab === "macros" ? (
+      <MacroPanel
+        macros={profile?.macros ?? []}
+        layout={layout}
+        onSave={store.saveMacro}
+        onDelete={store.removeMacro}
+      />
+    ) : workTab === "layers" ? (
+      <LayerPanel
+        layers={profile?.layers ?? []}
+        activeLayerId={store.activeLayerId}
+        layout={layout}
+        onSave={store.saveLayer}
+        onDelete={store.removeLayer}
+      />
+    ) : null;
+
   return (
-    <div className="grid h-screen grid-rows-[44px_minmax(0,1fr)_auto] bg-bg">
+    <div className="grid h-screen grid-rows-[44px_minmax(0,1fr)_auto] bg-bg" data-kg-theme="graphite-lime">
       <TitleBar />
-      <main className="flex min-h-0 flex-col overflow-hidden px-6 pb-2 pt-5">
-        <header className="mb-3 flex flex-shrink-0 flex-wrap items-end justify-between gap-4">
-          <div>
-            <div className="text-[11px] uppercase tracking-[0.16em] text-muted">{t("device")}</div>
-            <div className="text-lg font-medium">{t("genericKeyboard")}</div>
-          </div>
-          <div className="flex flex-wrap items-end gap-6">
-            <LayoutSelector value={store.layoutId} onChange={store.chooseLayout} />
-            <button
-              className="mb-0.5 h-9 rounded-lg border border-border bg-panel-2 px-3 text-sm hover:border-lime/40"
-              onClick={() => setImportOpen(true)}
-            >
-              {t("importLayout")}
-            </button>
-            <ProfileSelector
-              profiles={store.profiles}
-              value={store.profileId}
-              onChange={store.chooseProfile}
-              onCreate={store.newProfile}
-              onDuplicate={store.copyProfile}
-              onRename={store.renameCurrent}
-              onDelete={store.removeProfile}
-            />
-          </div>
-        </header>
+      <main className="flex min-h-0 flex-col overflow-hidden px-6 pb-2 pt-4">
+        <StatusHeader
+          hookActive={store.hookActive}
+          profileName={profileName}
+          matchReason={store.matchReason}
+          activeExe={store.activeExe}
+          disabledCount={store.disabledKeys.length}
+          density={store.density}
+          onDensity={store.setDensity}
+          onOpenAgent={() => setAgentOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
         {store.catLock && (
-          <div className="mb-3 flex items-center justify-between rounded-xl border border-orange-400/40 bg-orange-500/15 px-4 py-3 text-sm">
-            <span>{t("catBanner")}</span>
-            <span className="text-xs text-muted">{t("catBannerHint", { shortcut: store.emergencyShortcut })}</span>
+          <div className="mt-3 flex flex-shrink-0 items-center justify-between gap-4 rounded-xl border border-orange-400/40 bg-orange-500/15 px-4 py-3">
+            <span className="text-base font-medium">{t("catLockBigTitle")}</span>
+            <span className="text-xs text-muted">
+              {t("catLockBigHint", { shortcut: store.emergencyShortcut })}
+            </span>
           </div>
         )}
 
         {store.emergencyNotice && (
-          <div className="mb-4 flex items-center justify-between rounded-xl border border-lime/25 bg-lime/10 px-4 py-3 text-sm">
+          <div className="mt-3 flex flex-shrink-0 items-center justify-between rounded-xl border border-lime/25 bg-lime/10 px-4 py-3 text-sm">
             <span>{t("emergencyNotice")}</span>
             <button className="text-xs text-muted" onClick={store.clearEmergency}>
               {t("dismiss")}
@@ -219,14 +332,14 @@ export default function App() {
         )}
 
         {!store.hookActive && (
-          <div className="mb-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <div className="mt-3 flex-shrink-0 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
             {t("hookInactive")}
             {store.hookError ? ` ${store.hookError}` : ""}
           </div>
         )}
 
         {(store.error || store.eventError || (!store.persisted && store.persistError)) && (
-          <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <div className="mt-3 flex flex-shrink-0 items-center justify-between gap-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
             <span>
               {store.eventError
                 ? store.eventError
@@ -255,7 +368,9 @@ export default function App() {
           </div>
         )}
 
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-panel p-4">
+        {/* Fixed keyboard stage: never pushed off-screen by panels.
+            The work area below scrolls on its own. */}
+        <section className="kg-stage mt-3 flex h-[46%] min-h-[240px] flex-shrink-0 flex-col overflow-hidden rounded-2xl border p-4">
           <div className="mb-2 flex flex-shrink-0 items-center justify-between gap-3 text-[11px] uppercase tracking-[0.14em] text-muted">
             <span>
               {layoutName(layout.id, locale)}
@@ -270,98 +385,142 @@ export default function App() {
               pressedKeys={store.pressedKeys}
               staleKeys={store.staleKeys}
               catLock={store.catLock}
-              onToggle={store.toggleKey}
+              selectedKey={store.selectedKey}
+              diffKeys={diffKeys}
+              onToggle={(code) =>
+                store.selectKey(store.selectedKey === code ? null : code)
+              }
             />
           </div>
         </section>
 
-        <AppRulesPanel
-          rules={store.appRules}
-          profiles={store.profiles}
-          autoEnabled={store.autoProfileEnabled}
-          paused={store.autoProfilePaused}
-          matchReason={store.matchReason}
-          activeExe={store.activeExe}
-          activeProfileId={store.profileId}
-          onSave={store.saveAppRule}
-          onDelete={store.removeAppRule}
-          onToggleAuto={store.setAutoProfileEnabled}
-          onResume={store.resumeAuto}
-        />
+        {/* Context work area: start cards / inspector / rule tabs in
+            simple density; every panel stacked in list density. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-1 pt-3">
+          {store.density === "list" ? (
+            <>
+              <KeyInspector
+                code={store.selectedKey}
+                layout={layout}
+                profile={profile}
+                profileName={profileName}
+                disabledKeys={store.disabledKeys}
+                catLock={store.catLock}
+                onToggle={toggleWithToast}
+                onRemap={() => setWorkTab("remap")}
+                onMacro={() => setWorkTab("macros")}
+                onRules={() => setWorkTab("remap")}
+                onClose={() => store.selectKey(null)}
+              />
+              {panels}
+            </>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {showStartCards && (
+                <StartCards
+                  emergencyShortcut={store.emergencyShortcut}
+                  trustDismissed={store.trustDismissed}
+                  onDismissTrust={store.dismissTrust}
+                  onDisableCaps={() => toggleWithToast("CapsLock")}
+                  onDisableInsert={() => toggleWithToast("Insert")}
+                  onCapsToControl={() =>
+                    void store.saveRemapRule({ from: "CapsLock", to: "ControlLeft" })
+                  }
+                  onCatLock={() => void store.toggleCatLock()}
+                  onQmk={() => setQmkOpen(true)}
+                />
+              )}
+              <KeyInspector
+                code={store.selectedKey}
+                layout={layout}
+                profile={profile}
+                profileName={profileName}
+                disabledKeys={store.disabledKeys}
+                catLock={store.catLock}
+                onToggle={toggleWithToast}
+                onRemap={() => setWorkTab("remap")}
+                onMacro={() => setWorkTab("macros")}
+                onRules={() => setWorkTab("remap")}
+                onClose={() => store.selectKey(null)}
+              />
+              <div
+                className="flex flex-wrap gap-1.5"
+                role="tablist"
+                aria-label={t("workTabRemap")}
+              >
+                {(
+                  [
+                    ["remap", t("workTabRemap")],
+                    ["appRules", t("workTabAppRules")],
+                    ["macros", t("workTabMacros")],
+                    ["layers", t("workTabLayers")],
+                  ] as const
+                ).map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={workTab === tab}
+                    onClick={() => setWorkTab(workTab === tab ? null : tab)}
+                    className={`kg-press rounded-lg border px-3 py-1.5 text-xs transition-colors duration-150 ${
+                      workTab === tab
+                        ? "border-lime/40 bg-lime/10 text-lime"
+                        : "border-border bg-panel-2 text-muted"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {tabPanel}
+            </div>
+          )}
+        </div>
 
-        <RemapPanel
-          rules={profile?.remappings ?? []}
-          layout={layout}
-          onSave={store.saveRemapRule}
-          onDelete={store.removeRemapRule}
-        />
-
-        <MacroPanel
-          macros={profile?.macros ?? []}
-          layout={layout}
-          onSave={store.saveMacro}
-          onDelete={store.removeMacro}
-        />
-
-        <LayerPanel
-          layers={profile?.layers ?? []}
-          activeLayerId={store.activeLayerId}
-          layout={layout}
-          onSave={store.saveLayer}
-          onDelete={store.removeLayer}
-        />
-
-        <DevicesPanel
-          devices={store.devices}
-          available={store.devicesAvailable}
-          error={store.deviceError}
-        />
-
-        <div className="mt-3 flex flex-shrink-0 flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-3 pt-2">
           <div className="flex items-center gap-5 text-xs text-muted">
             <Legend swatch="enabled" label={t("legendOn")} />
             <Legend swatch="disabled" label={t("legendOff")} />
             <Legend swatch="pressed" label={t("legendPressed")} />
           </div>
-          <div className="flex items-center gap-2">
-            <EmergencyShortcutSettings />
-            <CatLockButton locked={store.catLock} emergencyShortcut={store.emergencyShortcut} onToggle={() => void store.toggleCatLock()} />
-            <button
-              className="h-9 rounded-lg border border-border bg-panel-2 px-4 text-sm hover:border-lime/30"
-              onClick={() => setQmkOpen(true)}
-            >
-              {t("qmkOpen")}
-            </button>
-            <label className="mr-3 flex items-center gap-2 text-xs text-muted">
-              <input
-                type="checkbox"
-                checked={store.startWithWindows}
-                onChange={(event) => store.setAutostart(event.target.checked)}
-              />
-              {t("startWithWindows")}
-            </label>
-            <button
-              className="h-9 rounded-lg border border-border bg-panel-2 px-4 text-sm hover:border-lime/30"
-              onClick={store.enableAll}
-            >
-              {t("enableAll")}
-            </button>
-            <button
-              className="h-9 rounded-lg border border-border bg-panel-2 px-4 text-sm hover:border-lime/30"
-              onClick={store.resetCurrent}
-            >
-              {t("resetProfile")}
-            </button>
-          </div>
+          <CatLockButton
+            locked={store.catLock}
+            emergencyShortcut={store.emergencyShortcut}
+            onToggle={() => void store.toggleCatLock()}
+          />
         </div>
       </main>
       <StatusBar
         hookActive={store.hookActive}
         hookError={store.hookError}
         layoutName={layoutName(layout.id, locale)}
-        profileName={profile ? profileLabel(profile, locale) : t("profile.default")}
+        profileName={profileName}
         disabledCount={store.disabledKeys.length}
         emergencyShortcut={store.emergencyShortcut}
+      />
+      <div className="pointer-events-none fixed bottom-16 left-6 z-40">
+        <Toast toast={store.toast} onUndo={undoToast} onClear={store.clearToast} />
+      </div>
+      <AgentBar
+        open={agentOpen}
+        layout={layout}
+        profiles={store.profiles}
+        profileId={store.profileId}
+        emergencyMainKey={store.emergencyShortcutConfig.key}
+        onClose={() => setAgentOpen(false)}
+        onDiffKeys={setDiffKeys}
+      />
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onImportLayout={() => {
+          setSettingsOpen(false);
+          setImportOpen(true);
+        }}
+        onQmk={() => {
+          setSettingsOpen(false);
+          setQmkOpen(true);
+        }}
       />
       {importOpen && <LayoutImportDialog onClose={() => setImportOpen(false)} />}
       {qmkOpen && <QmkImportDialog layout={layout} onClose={() => setQmkOpen(false)} />}

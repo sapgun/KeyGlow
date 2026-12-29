@@ -21,7 +21,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::io::FromRawHandle;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_PIPE_CONNECTED};
 use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
 
@@ -313,8 +313,8 @@ fn dispatch(app: &tauri::AppHandle, hub: &Arc<EventHub>, request: &Request) -> R
                     })?;
                 let request_id = required_str(&request.params, "requestId")?;
                 let outcome = write::plan_apply(&state, plan_id, expected_revision, request_id)
-                    .map_err(|failure| write_failure(app, &state, failure))?;
-                after_write(app, &state, &outcome);
+                    .map_err(|failure| crate::commands::agent::write_failure(app, &state, failure))?;
+                crate::commands::agent::after_agent_write(app, &state, &outcome);
                 Ok(serde_json::to_value(outcome.receipt).map_err(internal)?)
             }
             "change.undo" => {
@@ -322,8 +322,8 @@ fn dispatch(app: &tauri::AppHandle, hub: &Arc<EventHub>, request: &Request) -> R
                 let change_id = required_str(&request.params, "changeId")?;
                 let request_id = optional_str(&request.params, "requestId");
                 let outcome = write::change_undo(&state, change_id, request_id)
-                    .map_err(|failure| write_failure(app, &state, failure))?;
-                after_write(app, &state, &outcome);
+                    .map_err(|failure| crate::commands::agent::write_failure(app, &state, failure))?;
+                crate::commands::agent::after_agent_write(app, &state, &outcome);
                 Ok(serde_json::to_value(outcome.receipt).map_err(internal)?)
             }
             "profiles.activate" => {
@@ -347,8 +347,8 @@ fn dispatch(app: &tauri::AppHandle, hub: &Arc<EventHub>, request: &Request) -> R
                     PlanOperation::ProfileActivate { profile_id, mode },
                     request_id,
                 )
-                .map_err(|failure| write_failure(app, &state, failure))?;
-                after_write(app, &state, &outcome);
+                .map_err(|failure| crate::commands::agent::write_failure(app, &state, failure))?;
+                crate::commands::agent::after_agent_write(app, &state, &outcome);
                 Ok(serde_json::to_value(outcome.receipt).map_err(internal)?)
             }
             "profiles.resume_auto" => {
@@ -359,8 +359,8 @@ fn dispatch(app: &tauri::AppHandle, hub: &Arc<EventHub>, request: &Request) -> R
                     PlanOperation::ProfileResumeAuto {},
                     request_id,
                 )
-                .map_err(|failure| write_failure(app, &state, failure))?;
-                after_write(app, &state, &outcome);
+                .map_err(|failure| crate::commands::agent::write_failure(app, &state, failure))?;
+                crate::commands::agent::after_agent_write(app, &state, &outcome);
                 Ok(serde_json::to_value(outcome.receipt).map_err(internal)?)
             }
             "cat_lock.enable" => {
@@ -376,8 +376,8 @@ fn dispatch(app: &tauri::AppHandle, hub: &Arc<EventHub>, request: &Request) -> R
                     operations.into_iter().next().expect("one operation"),
                     request_id,
                 )
-                .map_err(|failure| write_failure(app, &state, failure))?;
-                after_write(app, &state, &outcome);
+                .map_err(|failure| crate::commands::agent::write_failure(app, &state, failure))?;
+                crate::commands::agent::after_agent_write(app, &state, &outcome);
                 Ok(serde_json::to_value(outcome.receipt).map_err(internal)?)
             }
             other if is_forbidden_method(other) => Err(StructuredError::new(
@@ -425,73 +425,3 @@ fn optional_str(params: &Value, field: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// A write that raced an emergency press must force safety
-/// convergence before the error goes back, exactly like a stale
-/// GUI command (P2).
-fn write_failure(
-    app: &tauri::AppHandle,
-    state: &crate::state::AppState,
-    failure: write::WriteFailure,
-) -> StructuredError {
-    if failure.superseded {
-        crate::discard_stale_command(app, state, "agent write superseded mid-apply");
-    }
-    failure.error
-}
-
-/// GUI/tray notification after an agent write, mirroring the emits
-/// GUI commands send, plus arming the Cat Lock TTL timer thread.
-fn after_write(
-    app: &tauri::AppHandle,
-    state: &crate::state::AppState,
-    outcome: &write::WriteOutcome,
-) {
-    let _ = app.emit("profile:changed", state.config.lock().clone());
-    let _ = app.emit(
-        "keyboard:state-changed",
-        crate::commands::keyboard::state_changed_payload(state),
-    );
-    let (safety_epoch, runtime_revision) = state.event_stamp();
-    let _ = app.emit(
-        "keyboard:cat-lock",
-        crate::commands::keyboard::CatLockPayload {
-            locked: state.controller.is_cat_locked(),
-            safety_epoch,
-            runtime_revision,
-        },
-    );
-    crate::tray::refresh(app);
-    if let Some((ttl_sec, generation)) = outcome.cat_lock_ttl {
-        let app = app.clone();
-        let spawned = std::thread::Builder::new()
-            .name("keyglow-cat-lock-ttl".into())
-            .spawn(move || {
-                std::thread::sleep(Duration::from_secs(ttl_sec));
-                let Some(state) = app.try_state::<crate::state::AppState>() else {
-                    return;
-                };
-                // Generation check inside: a GUI toggle, emergency
-                // convergence, or newer agent enable since arming
-                // makes this a no-op. The physical chord always wins.
-                if write::expire_cat_lock(&state, generation) {
-                    let (safety_epoch, runtime_revision) = state.event_stamp();
-                    let _ = app.emit(
-                        "keyboard:cat-lock",
-                        crate::commands::keyboard::CatLockPayload {
-                            locked: false,
-                            safety_epoch,
-                            runtime_revision,
-                        },
-                    );
-                    let _ = app.emit(
-                        "keyboard:state-changed",
-                        crate::commands::keyboard::state_changed_payload(&state),
-                    );
-                    crate::tray::refresh(&app);
-                }
-            });
-        if let Err(err) = spawned {
-            tracing::error!("cat lock TTL timer thread failed to start: {err}");
-        }
-    }
-}

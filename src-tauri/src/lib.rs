@@ -348,6 +348,9 @@ pub fn run() {
             get_pressed_snapshot,
             get_devices,
             set_emergency_shortcut,
+            agent_plan_preview,
+            agent_plan_apply,
+            agent_change_undo,
         ])
         .setup(|app| {
             let path = match app.path().app_config_dir() {

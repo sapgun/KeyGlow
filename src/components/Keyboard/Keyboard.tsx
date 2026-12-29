@@ -8,10 +8,14 @@ interface KeyboardProps {
   pressedKeys: string[];
   staleKeys?: string[];
   catLock?: boolean;
+  /** Inspector-selected key (lime ring). */
+  selectedKey?: string | null;
+  /** Keys a previewed plan would change (amber ring). */
+  diffKeys?: string[];
   onToggle: (code: string) => void;
 }
 
-export function Keyboard({ layout, disabledKeys, pressedKeys, staleKeys, catLock, onToggle }: KeyboardProps) {
+export function Keyboard({ layout, disabledKeys, pressedKeys, staleKeys, catLock, selectedKey, diffKeys, onToggle }: KeyboardProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 1100, h: 420 });
 
@@ -57,6 +61,8 @@ export function Keyboard({ layout, disabledKeys, pressedKeys, staleKeys, catLock
               keyDef={keyDef}
               state={state}
               stale={stale}
+              selected={selectedKey === keyDef.code}
+              diff={(diffKeys ?? []).includes(keyDef.code)}
               unit={unit}
               gap={gap}
               onToggle={onToggle}
