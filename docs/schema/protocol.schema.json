@@ -1,0 +1,603 @@
+{
+  "$defs": {
+    "capabilities": {
+      "properties": {
+        "features": {
+          "description": "Stage 1: read_only, events, doctor, schema.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "maxFrameBytes": {
+          "type": "integer"
+        },
+        "methods": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "protocolVersion": {
+          "const": 1,
+          "type": "integer"
+        },
+        "serverVersion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocolVersion",
+        "serverVersion",
+        "methods",
+        "features",
+        "maxFrameBytes"
+      ],
+      "type": "object"
+    },
+    "deviceInfo": {
+      "description": "No last-key or last-seen field exists by design.",
+      "properties": {
+        "hasInput": {
+          "description": "Produced input since app start; distinguishes real keyboards from phantom enumeration entries.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Device interface path (stable identity).",
+          "type": "string"
+        },
+        "keysTotal": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "productId": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vendorId": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "hasInput"
+      ],
+      "type": "object"
+    },
+    "deviceList": {
+      "description": "devices.list result.",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "devices": {
+          "items": {
+            "$ref": "#/$defs/deviceInfo"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtimeRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "safetyEpoch": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "available",
+        "devices",
+        "safetyEpoch",
+        "runtimeRevision"
+      ],
+      "type": "object"
+    },
+    "doctorCheck": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "evidence": {
+          "description": "observed: directly measured. inferred: best available signal; do not over-claim.",
+          "enum": [
+            "observed",
+            "inferred"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "warn",
+            "error"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "evidence",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "doctorReport": {
+      "description": "doctor result: no-keylog diagnostics.",
+      "properties": {
+        "activeLayerId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "catLock": {
+          "type": "boolean"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/doctorCheck"
+          },
+          "type": "array"
+        },
+        "configRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deviceCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "devicesAvailable": {
+          "type": "boolean"
+        },
+        "devicesWithInput": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effectiveProfileId": {
+          "type": "string"
+        },
+        "foregroundExe": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hookActive": {
+          "type": "boolean"
+        },
+        "hookError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manualOverride": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "matchReason": {
+          "type": "string"
+        },
+        "persistErrorKind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "persisted": {
+          "type": "boolean"
+        },
+        "protocolVersion": {
+          "const": 1,
+          "type": "integer"
+        },
+        "recentChanges": {
+          "items": {
+            "properties": {
+              "epoch": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "revision": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "seq": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "seq",
+              "type",
+              "epoch",
+              "revision"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "runtimeRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "safetyEpoch": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "safetyPaused": {
+          "type": "boolean"
+        },
+        "selectedProfileId": {
+          "type": "string"
+        },
+        "serverVersion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "serverVersion",
+        "protocolVersion",
+        "hookActive",
+        "effectiveProfileId",
+        "selectedProfileId",
+        "matchReason",
+        "safetyPaused",
+        "catLock",
+        "safetyEpoch",
+        "runtimeRevision",
+        "configRevision",
+        "persisted",
+        "devicesAvailable",
+        "deviceCount",
+        "devicesWithInput",
+        "recentChanges",
+        "checks"
+      ],
+      "type": "object"
+    },
+    "event": {
+      "description": "Streamed after events.subscribe. seq is monotonic per server instance; epoch/revision are the safety-epoch and runtime-revision ordering stamp.",
+      "properties": {
+        "data": {
+          "description": "State metadata only. snapshot and resync_required carry a stateSnapshot. No keystroke or scan-code fields exist.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "epoch": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "snapshot",
+            "state_changed",
+            "profile_changed",
+            "layer_changed",
+            "cat_lock_changed",
+            "device_changed",
+            "hook_status_changed",
+            "emergency_epoch_bumped",
+            "resync_required",
+            "heartbeat"
+          ],
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "epoch",
+        "revision",
+        "type"
+      ],
+      "type": "object"
+    },
+    "profileSummary": {
+      "properties": {
+        "builtin": {
+          "type": "boolean"
+        },
+        "disabledKeyCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "layerCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "macroCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "remapCount": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "layout",
+        "builtin",
+        "effective",
+        "disabledKeyCount",
+        "remapCount",
+        "macroCount",
+        "layerCount"
+      ],
+      "type": "object"
+    },
+    "request": {
+      "properties": {
+        "id": {
+          "description": "Client-chosen correlation id, echoed in the response.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "hello",
+            "capabilities",
+            "status",
+            "devices.list",
+            "doctor",
+            "schema.get",
+            "events.subscribe"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "description": "hello: {client, protocolVersion}. schema.get: {name: settings|protocol}. Others: omit.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "v": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "method"
+      ],
+      "type": "object"
+    },
+    "response": {
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/structuredError",
+          "description": "Present when ok is false."
+        },
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "description": "Present when ok is true."
+        },
+        "v": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "stateSnapshot": {
+      "description": "status result.",
+      "properties": {
+        "activeLayerId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "autoProfileEnabled": {
+          "type": "boolean"
+        },
+        "catLock": {
+          "type": "boolean"
+        },
+        "configRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deviceCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "devicesAvailable": {
+          "type": "boolean"
+        },
+        "disabledKeyCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effectiveProfileId": {
+          "type": "string"
+        },
+        "foregroundExe": {
+          "description": "Executable file name only, never a full path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hookActive": {
+          "type": "boolean"
+        },
+        "hookError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layoutId": {
+          "type": "string"
+        },
+        "manualOverride": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "matchReason": {
+          "enum": [
+            "manual",
+            "app-rule",
+            "default",
+            "safety-paused"
+          ],
+          "type": "string"
+        },
+        "persistErrorKind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "persisted": {
+          "type": "boolean"
+        },
+        "profiles": {
+          "items": {
+            "$ref": "#/$defs/profileSummary"
+          },
+          "type": "array"
+        },
+        "runtimeRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "safetyEpoch": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "safetyPaused": {
+          "type": "boolean"
+        },
+        "selectedProfileId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hookActive",
+        "layoutId",
+        "effectiveProfileId",
+        "selectedProfileId",
+        "matchReason",
+        "safetyPaused",
+        "autoProfileEnabled",
+        "catLock",
+        "disabledKeyCount",
+        "profiles",
+        "persisted",
+        "configRevision",
+        "safetyEpoch",
+        "runtimeRevision",
+        "deviceCount",
+        "devicesAvailable"
+      ],
+      "type": "object"
+    },
+    "structuredError": {
+      "properties": {
+        "code": {
+          "description": "Branch on code, never on message. app_not_running is client-side only.",
+          "enum": [
+            "invalid_request",
+            "unknown_method",
+            "forbidden",
+            "version_mismatch",
+            "app_not_running",
+            "internal"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/sapgun/KeyGlow/blob/main/docs/schema/protocol.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "NDJSON frames over the local named pipe \\\\.\\pipe\\KeyGlow.v1.<session-id>. One JSON object per line, max 64 KiB per frame. First request on a connection must be hello. Stage 1 methods are read-only; there is no emergency-unlock, Cat Lock release, epoch reset, or key-injection method. Event and device payloads carry state metadata only, never keystrokes or scan codes. Fields are additive-only within v1; ignore unknown fields.",
+  "title": "KeyGlow agent-native control protocol v1 (stage 1, read-only)",
+  "type": "object"
+}

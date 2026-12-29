@@ -88,6 +88,12 @@ jobs:
       - name: Rust tests
         run: npm run test:rust
 
+      - name: Agent protocol crate tests
+        run: cargo test --manifest-path crates/keyglow-protocol/Cargo.toml
+
+      - name: Agent CLI crate tests
+        run: cargo test --manifest-path crates/keyglow-cli/Cargo.toml
+
       - name: Frontend build
         run: npm run build
 
@@ -134,13 +140,21 @@ jobs:
         # binary (target/release/keyglow.exe), same as the v0.1.0 release.
         run: npm run tauri build
 
+      - name: Build agent CLI (console subsystem)
+        # Separate binary on purpose: the Tauri app is
+        # windows_subsystem = "windows", where shell stdout piping is
+        # unreliable (docs/AGENT-NATIVE.md). Shipped in the artifact
+        # next to the portable exe; NSIS bundling is not wired yet.
+        run: cargo build --release --manifest-path crates/keyglow-cli/Cargo.toml
+
       - name: Compute SHA256 sums
         shell: pwsh
         run: |
           $installers = @(Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction Stop)
           if ($installers.Count -eq 0) { throw "NSIS installer missing" }
           $portable = Get-Item -LiteralPath "src-tauri/target/release/keyglow.exe" -ErrorAction Stop
-          $items = @($installers) + @($portable)
+          $cli = Get-Item -LiteralPath "crates/keyglow-cli/target/release/keyglow-cli.exe" -ErrorAction Stop
+          $items = @($installers) + @($portable) + @($cli)
           $items | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Out-File -Encoding utf8 SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
 
@@ -151,6 +165,7 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/keyglow.exe
+            crates/keyglow-cli/target/release/keyglow-cli.exe
             SHA256SUMS.txt
           if-no-files-found: error
 

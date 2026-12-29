@@ -28,3 +28,6 @@ app-icon.png
 *.njsproj
 *.sln
 *.sw?
+
+# Agent-native crates (detached, own target dirs)
+crates/*/target

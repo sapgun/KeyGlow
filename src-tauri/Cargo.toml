@@ -19,6 +19,9 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Agent-native stage 1: shared read-only protocol contract
+# (docs/AGENT-NATIVE.md). Detached crate, no workspace root.
+keyglow-protocol = { path = "../crates/keyglow-protocol" }
 parking_lot = "0.12"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -38,6 +41,12 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security",
     # S7: GetModuleHandleW for the observer window class.
     "Win32_System_LibraryLoader",
+    # Agent-native stage 1: named-pipe server (CreateNamedPipeW /
+    # ConnectNamedPipe), owner-only DACL from SDDL, session id.
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_Security_Authorization",
+    "Win32_System_RemoteDesktop",
 ] }
 
 [profile.release]
