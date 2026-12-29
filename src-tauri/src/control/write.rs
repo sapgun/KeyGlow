@@ -549,7 +549,7 @@ fn undo_snapshot(state: &AppState, simulation: &Simulation) -> UndoSnapshot {
                 .map(|p| (id.clone(), p.disabled_keys.clone(), p.remappings.clone()))
         })
         .collect();
-    let (_eff, manual_override, _reason, safety_paused, _exe, _rev) = state.app_profile_status();
+    let (_eff, manual_override, _reason, _paused, _exe, _rev) = state.app_profile_status();
     UndoSnapshot {
         profiles,
         selected_profile: if simulation.has_profile_op {
@@ -558,7 +558,6 @@ fn undo_snapshot(state: &AppState, simulation: &Simulation) -> UndoSnapshot {
             None
         },
         manual_override,
-        safety_paused,
     }
 }
 
@@ -917,7 +916,7 @@ pub fn change_undo(
                     .map(|p| (id.clone(), p.disabled_keys.clone(), p.remappings.clone()))
             })
             .collect();
-        let (_eff, manual_override, _reason, safety_paused, _exe, _rev) =
+        let (_eff, manual_override, _reason, _paused, _exe, _rev) =
             state.app_profile_status();
         UndoSnapshot {
             profiles,
@@ -926,7 +925,6 @@ pub fn change_undo(
                 .as_ref()
                 .map(|_| cfg.selected_profile.clone()),
             manual_override,
-            safety_paused,
         }
     };
 
