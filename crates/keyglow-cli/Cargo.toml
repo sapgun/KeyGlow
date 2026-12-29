@@ -1,7 +1,7 @@
 [package]
 name = "keyglow-cli"
 version = "0.1.0"
-description = "KeyGlow agent-native CLI (console subsystem): read-only status/devices/watch/doctor/schema/capabilities over the local named pipe."
+description = "KeyGlow agent-native CLI (console subsystem): status/devices/watch/doctor/schema/capabilities and validated plan writes over the local named pipe."
 edition = "2021"
 license = "MIT"
 

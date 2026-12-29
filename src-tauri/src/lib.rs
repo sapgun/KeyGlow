@@ -421,6 +421,9 @@ pub fn run() {
                     ),
                 ),
                 devices: parking_lot::Mutex::new(crate::keyboard::devices::DeviceState::new()),
+                agent_writes: parking_lot::Mutex::new(
+                    crate::control::write::AgentWriteState::new(),
+                ),
             });
 
             spawn_event_pump(app.handle().clone(), backend.events);
@@ -442,7 +445,7 @@ pub fn run() {
             // never touches the hook, safety, or settings. No-op off
             // Windows.
             spawn_device_observer(app.handle().clone());
-            // Agent-native stage 1: read-only named-pipe IPC + state
+            // Agent-native stage 2: named-pipe IPC (reads + validated writes) + state
             // -meta event watcher on their own threads. Failure is
             // logged inside and never blocks keyboard control.
             let _ipc_hub = ipc::spawn(app.handle().clone());

@@ -156,17 +156,22 @@ Cat ボタン、または緊急ショートカット（設定可能。既定値�
 - 한국어
 - 日本語
 
-### エージェント CLI（読み取り専用）
+### エージェント CLI
 
 `keyglow-cli.exe` を使うと、AI エージェントやスクリプトが GUI を
-操作せずに KeyGlow の状態を読めます。`status`、`devices`、
-`doctor`、`watch`（NDJSON 状態メタイベント）、`schema`、
-`capabilities` と `--json` 出力、構造化エラーを提供します。
-実行中のアプリとはローカル named pipe で通信します（所有者のみの
-DACL、ネットワークなし）。第1段階は設計上読み取り専用です。
-緊急解除、Cat Lock 解除、安全 epoch リセット、キー注入のコマンド
-はなく、キー入力データも公開されません。実機でのパイプ動作は
-まだ検証中です（Test 27）。詳細:
+操作せずに KeyGlow の状態を読み、検証済みの変更を適用できます。
+`status`、`devices`、`doctor`、`watch`（NDJSON 状態メタ
+イベント）、`schema`、`capabilities` の読み取りに加え、plan
+ベースの書き込み（`plan preview` のドライラン diff、revision
+競合チェックと冪等性キー付き `plan apply`、change id による
+`undo`）、`profile activate`（pinned/auto）、`profile
+resume-auto`、`cat-lock enable`（任意の TTL）を提供します。
+すべての書き込みは変更レシートを返します。実行中のアプリとは
+ローカル named pipe で通信します（所有者のみの DACL、ネットワーク
+なし）。設計上、緊急解除、Cat Lock 解除、安全 epoch リセット、
+キー注入のコマンドはなく、plan で緊急解除キーを無効化や
+リマップすることもできず、キー入力データも公開されません。
+実機でのパイプ動作はまだ検証中です（Test 27–28）。詳細:
 [docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md)
 
 ## 仕組み

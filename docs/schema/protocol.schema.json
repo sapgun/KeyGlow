@@ -2,8 +2,20 @@
   "$defs": {
     "capabilities": {
       "properties": {
+        "catLockTtlMaxSec": {
+          "description": "Cat Lock TTL cap in seconds.",
+          "minimum": 0,
+          "type": "integer"
+        },
         "features": {
-          "description": "Stage 1: read_only, events, doctor, schema.",
+          "description": "Stage 2: events, doctor, schema, write, plans, undo. (Stage 1 advertised read_only instead of write/plans/undo.)",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "forbidden": {
+          "description": "Representative boundary names that always return forbidden.",
           "items": {
             "type": "string"
           },
@@ -17,6 +29,18 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "operations": {
+          "description": "Plan operation vocabulary. Macro/layer operations are not in this list in stage 2.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "planTtlSec": {
+          "description": "Plan preview lifetime in seconds.",
+          "minimum": 0,
+          "type": "integer"
         },
         "protocolVersion": {
           "const": 1,
@@ -32,6 +56,75 @@
         "methods",
         "features",
         "maxFrameBytes"
+      ],
+      "type": "object"
+    },
+    "changeReceipt": {
+      "description": "plan.apply / change.undo / direct-write result. accepted, applied, and persisted are distinct: a disk failure still leaves the change applied and the receipt says so.",
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "appliedAt": {
+          "description": "Unix seconds.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "baseRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changeCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changeId": {
+          "type": "string"
+        },
+        "persistErrorKind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "persisted": {
+          "type": "boolean"
+        },
+        "planId": {
+          "type": "string"
+        },
+        "requestId": {
+          "description": "Idempotency key; retrying apply with the same requestId returns this receipt.",
+          "type": "string"
+        },
+        "resultRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "undoable": {
+          "type": "boolean"
+        },
+        "undoesChangeId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeId",
+        "baseRevision",
+        "resultRevision",
+        "summary",
+        "changeCount",
+        "undoable",
+        "accepted",
+        "applied",
+        "persisted",
+        "appliedAt"
       ],
       "type": "object"
     },
@@ -112,6 +205,41 @@
         "devices",
         "safetyEpoch",
         "runtimeRevision"
+      ],
+      "type": "object"
+    },
+    "diffEntry": {
+      "properties": {
+        "after": {
+          "description": "Value after the operation."
+        },
+        "before": {
+          "description": "Value before the operation."
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "op": {
+          "type": "string"
+        },
+        "operationIndex": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "profileId": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationIndex",
+        "op",
+        "summary",
+        "before",
+        "after",
+        "changed"
       ],
       "type": "object"
     },
@@ -340,6 +468,200 @@
       ],
       "type": "object"
     },
+    "planOperation": {
+      "description": "One plan operation, tagged by op. profileId defaults to the effective profile at preview time. A plan cannot disable or remap the emergency chord main key or the backup F12. Macro and layer operations do not exist in stage 2 (unknown_operation); boundary operations return forbidden.",
+      "oneOf": [
+        {
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "op": {
+              "const": "key.disable"
+            },
+            "profileId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "op": {
+              "const": "key.enable"
+            },
+            "profileId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "op": {
+              "const": "remap.set"
+            },
+            "profileId": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "from",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "op": {
+              "const": "remap.delete"
+            },
+            "profileId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "mode": {
+              "description": "pinned: manual override. auto: selection becomes the fallback and automation resumes.",
+              "enum": [
+                "pinned",
+                "auto"
+              ]
+            },
+            "op": {
+              "const": "profile.activate"
+            },
+            "profileId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "profileId",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "profile.resume_auto"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "cat_lock.enable"
+            },
+            "ttlSec": {
+              "description": "Optional auto-release timer, 1..=3600. Absent means until the GUI button or physical emergency chord releases it.",
+              "maximum": 3600,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "planPreview": {
+      "description": "plan.preview result. Side-effect free; apply presents planId with baseRevision as expectedRevision before expiry.",
+      "properties": {
+        "baseRevision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changeCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "diff": {
+          "items": {
+            "$ref": "#/$defs/diffEntry"
+          },
+          "type": "array"
+        },
+        "expiresInSec": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invariants": {
+          "items": {
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "ok",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "planId": {
+          "type": "string"
+        },
+        "undoable": {
+          "description": "False when the plan contains cat_lock.enable or would clear a safety pause.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "planId",
+        "baseRevision",
+        "expiresInSec",
+        "changeCount",
+        "diff",
+        "invariants",
+        "undoable"
+      ],
+      "type": "object"
+    },
     "profileSummary": {
       "properties": {
         "builtin": {
@@ -402,12 +724,18 @@
             "devices.list",
             "doctor",
             "schema.get",
-            "events.subscribe"
+            "events.subscribe",
+            "plan.preview",
+            "plan.apply",
+            "change.undo",
+            "profiles.activate",
+            "profiles.resume_auto",
+            "cat_lock.enable"
           ],
           "type": "string"
         },
         "params": {
-          "description": "hello: {client, protocolVersion}. schema.get: {name: settings|protocol}. Others: omit.",
+          "description": "hello: {client, protocolVersion}. schema.get: {name: settings|protocol}. plan.preview: {operations: [planOperation]}. plan.apply: {planId, expectedRevision, requestId}. change.undo: {changeId, requestId?}. profiles.activate: {profileId, mode: pinned|auto, requestId?}. profiles.resume_auto: {requestId?}. cat_lock.enable: {ttlSec?, requestId?}. Reads: omit.",
           "type": [
             "object",
             "null"
@@ -573,13 +901,17 @@
     "structuredError": {
       "properties": {
         "code": {
-          "description": "Branch on code, never on message. app_not_running is client-side only.",
+          "description": "Branch on code, never on message. app_not_running is client-side only. conflict: state moved since preview, re-preview. unknown_operation: plan operation kind does not exist in this stage. validation_failed: plan or operation rejected against current state. not_found: unknown/expired plan or change.",
           "enum": [
             "invalid_request",
             "unknown_method",
             "forbidden",
             "version_mismatch",
             "app_not_running",
+            "conflict",
+            "unknown_operation",
+            "validation_failed",
+            "not_found",
             "internal"
           ],
           "type": "string"
@@ -597,7 +929,7 @@
   },
   "$id": "https://github.com/sapgun/KeyGlow/blob/main/docs/schema/protocol.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "NDJSON frames over the local named pipe \\\\.\\pipe\\KeyGlow.v1.<session-id>. One JSON object per line, max 64 KiB per frame. First request on a connection must be hello. Stage 1 methods are read-only; there is no emergency-unlock, Cat Lock release, epoch reset, or key-injection method. Event and device payloads carry state metadata only, never keystrokes or scan codes. Fields are additive-only within v1; ignore unknown fields.",
-  "title": "KeyGlow agent-native control protocol v1 (stage 1, read-only)",
+  "description": "NDJSON frames over the local named pipe \\\\.\\pipe\\KeyGlow.v1.<session-id>. One JSON object per line, max 64 KiB per frame. First request on a connection must be hello. Stage 2 adds validated writes: plan.preview/plan.apply/change.undo, profiles.activate, profiles.resume_auto, cat_lock.enable. There is no emergency-unlock, Cat Lock release, epoch reset, or key-injection method or plan operation under any name; boundary names return forbidden. Macro and layer plan operations do not exist yet and return unknown_operation. Event and device payloads carry state metadata only, never keystrokes or scan codes. Fields are additive-only within v1; ignore unknown fields.",
+  "title": "KeyGlow agent-native control protocol v1 (stage 2: reads + validated writes)",
   "type": "object"
 }

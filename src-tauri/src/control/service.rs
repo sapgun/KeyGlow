@@ -14,7 +14,7 @@ use keyglow_protocol::{
 use std::sync::atomic::Ordering;
 
 pub fn capabilities() -> Capabilities {
-    Capabilities::stage1(env!("CARGO_PKG_VERSION"))
+    Capabilities::current(env!("CARGO_PKG_VERSION"))
 }
 
 fn match_reason_str(reason: MatchReason) -> &'static str {
@@ -337,6 +337,48 @@ mod tests {
             .map(|m| m.to_string())
             .collect();
         assert_eq!(methods, table);
+
+        // Stage 2: plan operation vocabulary and error codes are
+        // pinned the same way.
+        let operations: BTreeSet<String> = schema["$defs"]["planOperation"]["oneOf"]
+            .as_array()
+            .expect("planOperation oneOf")
+            .iter()
+            .filter_map(|op| {
+                op["properties"]["op"]["const"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .collect();
+        let operation_table: BTreeSet<String> = keyglow_protocol::OPERATIONS
+            .iter()
+            .map(|o| o.to_string())
+            .collect();
+        assert_eq!(operations, operation_table);
+
+        let codes: BTreeSet<String> =
+            schema["$defs"]["structuredError"]["properties"]["code"]["enum"]
+                .as_array()
+                .expect("error code enum")
+                .iter()
+                .filter_map(|c| c.as_str().map(str::to_string))
+                .collect();
+        let code_table: BTreeSet<String> = [
+            keyglow_protocol::ErrorCode::InvalidRequest,
+            keyglow_protocol::ErrorCode::UnknownMethod,
+            keyglow_protocol::ErrorCode::Forbidden,
+            keyglow_protocol::ErrorCode::VersionMismatch,
+            keyglow_protocol::ErrorCode::AppNotRunning,
+            keyglow_protocol::ErrorCode::Conflict,
+            keyglow_protocol::ErrorCode::UnknownOperation,
+            keyglow_protocol::ErrorCode::ValidationFailed,
+            keyglow_protocol::ErrorCode::NotFound,
+            keyglow_protocol::ErrorCode::Internal,
+        ]
+        .iter()
+        .map(|c| c.as_str().to_string())
+        .collect();
+        assert_eq!(codes, code_table);
     }
 
     #[test]

@@ -156,16 +156,21 @@ Cat 버튼 또는 긴급 단축키(설정 가능, 기본값 `Ctrl + Shift + F12`
 - 한국어
 - 日本語
 
-### 에이전트 CLI (읽기 전용)
+### 에이전트 CLI
 
 `keyglow-cli.exe`로 AI 에이전트나 스크립트가 GUI를 누르지 않고
-KeyGlow 상태를 읽을 수 있습니다. `status`, `devices`, `doctor`,
-`watch`(NDJSON 상태 메타 이벤트), `schema`, `capabilities` 명령과
-`--json` 출력, 구조화 오류를 제공합니다. 실행 중인 앱과는 로컬
-named pipe로 통신합니다(소유자 전용 DACL, 네트워크 없음). 1단계는
-설계상 읽기 전용입니다. 긴급 해제, Cat Lock 해제, 안전 epoch
-초기화, 키 주입 명령은 없고 키 입력 데이터도 노출되지 않습니다.
-실기기에서의 파이프 동작은 아직 검증 중입니다(Test 27).
+KeyGlow 상태를 읽고, 검증된 변경을 적용할 수 있습니다. `status`,
+`devices`, `doctor`, `watch`(NDJSON 상태 메타 이벤트), `schema`,
+`capabilities` 읽기와, plan 기반 쓰기(`plan preview` 드라이런
+diff, revision 충돌 검사와 멱등성 키를 갖춘 `plan apply`, change
+id로 `undo`), `profile activate`(pinned/auto), `profile
+resume-auto`, `cat-lock enable`(선택적 TTL)을 제공합니다. 모든
+쓰기는 변경 영수증을 반환합니다. 실행 중인 앱과는 로컬 named
+pipe로 통신합니다(소유자 전용 DACL, 네트워크 없음). 설계상 긴급
+해제, Cat Lock 해제, 안전 epoch 초기화, 키 주입 명령은 없고,
+plan으로 긴급 해제 키를 끄거나 리매핑할 수도 없으며, 키 입력
+데이터도 노출되지 않습니다. 실기기에서의 파이프 동작은 아직
+검증 중입니다(Test 27–28).
 자세한 내용: [docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md)
 
 ## 동작 방식
