@@ -139,6 +139,19 @@ Current UI languages:
 - 한국어
 - 日本語
 
+### Agent CLI (read-only)
+
+`keyglow-cli.exe` lets an AI agent or script read KeyGlow state
+without clicking the GUI: `status`, `devices`, `doctor`, `watch`
+(NDJSON state-meta events), `schema`, and `capabilities`, with
+`--json` output and structured errors. It talks to the running app
+over a local named pipe (owner-only DACL, no network). Stage 1 is
+read-only by design: there is no command to emergency-unlock,
+release Cat Lock, reset the safety epoch, or inject keys, and no
+keystroke data is exposed. Live pipe behavior on real hardware is
+still being verified (Test 27). See
+[docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md).
+
 ## How it works
 
 ```text
@@ -272,6 +285,7 @@ More details: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Known limitations](docs/LIMITATIONS.md)
 - [Manual test checklist](docs/TEST-CHECKLIST.md)
+- [Agent-native surface](docs/AGENT-NATIVE.md)
 
 ## Roadmap
 

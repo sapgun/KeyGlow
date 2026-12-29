@@ -1,0 +1,25 @@
+[package]
+name = "keyglow-cli"
+version = "0.1.0"
+description = "KeyGlow agent-native CLI (console subsystem): read-only status/devices/watch/doctor/schema/capabilities over the local named pipe."
+edition = "2021"
+license = "MIT"
+
+# Detached from any parent workspace on purpose (docs/AGENT-NATIVE.md).
+# This is a separate console-subsystem binary because the Tauri app is
+# windows_subsystem = "windows", where stdout piping and exit waiting
+# from a shell are unreliable.
+[workspace]
+
+[[bin]]
+name = "keyglow-cli"
+path = "src/main.rs"
+
+[dependencies]
+keyglow-protocol = { path = "../keyglow-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# Session id of the current process, to build the per-session pipe name.
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_RemoteDesktop"] }

@@ -1,0 +1,36 @@
+//! Agent-native IPC: local named-pipe server (stage 1, read-only).
+//!
+//! One pipe per interactive session, owner-SID DACL, remote clients
+//! rejected, NDJSON frames. The server runs on its own threads and
+//! only ever reads state through `control::service`; it never touches
+//! the hook callback, the safety convergence lock, or settings.
+//! See `docs/AGENT-NATIVE.md`.
+
+pub mod events;
+
+#[cfg(windows)]
+pub mod acl;
+#[cfg(windows)]
+pub mod server;
+
+use events::EventHub;
+use std::sync::Arc;
+
+/// Start the IPC server and the state-meta event watcher. Failure to
+/// create the pipe (for example another instance already owns the
+/// name) is logged and non-fatal: keyboard control must never depend
+/// on the agent surface being up.
+pub fn spawn(app: tauri::AppHandle) -> Arc<EventHub> {
+    let hub = Arc::new(EventHub::new());
+    #[cfg(windows)]
+    {
+        events::spawn_watcher(app.clone(), hub.clone());
+        server::spawn(app, hub.clone());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        tracing::info!("agent IPC pipe is Windows-only; not started on this OS");
+    }
+    hub
+}

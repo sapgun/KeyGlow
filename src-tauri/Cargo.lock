@@ -1964,6 +1964,7 @@ dependencies = [
 name = "keyglow"
 version = "0.1.0"
 dependencies = [
+ "keyglow-protocol",
  "parking_lot",
  "serde",
  "serde_json",
@@ -1974,6 +1975,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "keyglow-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

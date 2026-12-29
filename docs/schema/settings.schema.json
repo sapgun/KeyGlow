@@ -1,0 +1,407 @@
+{
+  "$defs": {
+    "appRule": {
+      "description": "Foreground executable to profile. Matching uses the normalized executable path only, never the window title. Highest priority wins; ties go to the first rule.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "executablePath": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "priority": {
+          "default": 0,
+          "type": "integer"
+        },
+        "profileId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "executablePath",
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "emergencyShortcut": {
+      "additionalProperties": false,
+      "description": "Configurable physical emergency-unlock chord. At least two modifiers plus one main key. Ctrl+Shift+F12 always remains as a backup chord. Injected input never counts toward this chord.",
+      "properties": {
+        "alt": {
+          "type": "boolean"
+        },
+        "ctrl": {
+          "type": "boolean"
+        },
+        "key": {
+          "description": "Main key id, e.g. F12 or KeyU.",
+          "type": "string"
+        },
+        "shift": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ctrl",
+        "shift",
+        "alt",
+        "key"
+      ],
+      "type": "object"
+    },
+    "importedKey": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "code": {
+          "description": "KeyCode id, e.g. KeyA.",
+          "type": "string"
+        },
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 16,
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "subLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unsupported": {
+          "default": false,
+          "type": "boolean"
+        },
+        "vk": {
+          "type": "string"
+        },
+        "vkCode": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "w": {
+          "exclusiveMinimum": 0,
+          "maximum": 16,
+          "type": "number"
+        },
+        "x": {
+          "maximum": 64,
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "maximum": 64,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "code",
+        "vk",
+        "vkCode",
+        "label",
+        "x",
+        "y",
+        "w",
+        "h",
+        "category"
+      ],
+      "type": "object"
+    },
+    "importedLayout": {
+      "additionalProperties": false,
+      "description": "Custom layout imported from JSON (max 64 KiB, max 120 keys, no duplicate codes, no overlaps). Revalidated on every load; invalid entries are dropped.",
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gap": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+          "type": "string"
+        },
+        "keys": {
+          "items": {
+            "$ref": "#/$defs/importedKey"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "unitWidth": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "unitWidth",
+        "gap",
+        "width",
+        "height",
+        "keys"
+      ],
+      "type": "object"
+    },
+    "layer": {
+      "description": "While active, the layer keymap replaces the profile base keymap. Hold: active while the switch key is down. Toggle: flips per press.",
+      "properties": {
+        "disabledKeys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "mode": {
+          "default": "hold",
+          "enum": [
+            "hold",
+            "toggle"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "remappings": {
+          "items": {
+            "$ref": "#/$defs/remapRule"
+          },
+          "type": "array"
+        },
+        "switchKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "switchKey"
+      ],
+      "type": "object"
+    },
+    "macro": {
+      "description": "Trigger key starts a timed step sequence (max 64 steps, max 30000 ms per run, max 16 macros per profile).",
+      "properties": {
+        "cancelKey": {
+          "default": "Escape",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/macroStep"
+          },
+          "type": "array"
+        },
+        "trigger": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "macroStep": {
+      "properties": {
+        "action": {
+          "enum": [
+            "down",
+            "up"
+          ],
+          "type": "string"
+        },
+        "delayMs": {
+          "description": "Wait before this step, milliseconds.",
+          "maximum": 5000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "action"
+      ],
+      "type": "object"
+    },
+    "profile": {
+      "properties": {
+        "builtin": {
+          "type": "boolean"
+        },
+        "disabledKeys": {
+          "description": "Key ids blocked while this profile is effective.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "layers": {
+          "items": {
+            "$ref": "#/$defs/layer"
+          },
+          "type": "array"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "macros": {
+          "items": {
+            "$ref": "#/$defs/macro"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "remappings": {
+          "items": {
+            "$ref": "#/$defs/remapRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "layout"
+      ],
+      "type": "object"
+    },
+    "remapRule": {
+      "description": "One 1:1 key remap. Neither participant may be disabled in the same profile; Pause is excluded on both sides; toggle keys (CapsLock, NumLock, ScrollLock) are excluded as targets.",
+      "properties": {
+        "from": {
+          "description": "Source key id, e.g. CapsLock.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Target key id, e.g. Escape.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/sapgun/KeyGlow/blob/main/docs/schema/settings.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Persisted KeyGlow configuration. The app is the only writer; agents read this schema to understand the file and use the control protocol (docs/AGENT-NATIVE.md) instead of editing the file while the app runs. Unknown top-level fields are ignored by the loader; imported layouts and the emergency shortcut reject unknown fields.",
+  "properties": {
+    "appRules": {
+      "items": {
+        "$ref": "#/$defs/appRule"
+      },
+      "type": "array"
+    },
+    "autoProfileEnabled": {
+      "description": "Master switch for per-app automatic profile switching.",
+      "type": "boolean"
+    },
+    "customLayouts": {
+      "items": {
+        "$ref": "#/$defs/importedLayout"
+      },
+      "type": "array"
+    },
+    "emergencyShortcut": {
+      "$ref": "#/$defs/emergencyShortcut"
+    },
+    "locale": {
+      "description": "UI locale code; empty means follow the system.",
+      "type": "string"
+    },
+    "onboarded": {
+      "type": "boolean"
+    },
+    "profiles": {
+      "items": {
+        "$ref": "#/$defs/profile"
+      },
+      "type": "array"
+    },
+    "selectedLayout": {
+      "description": "Layout id shown in the UI, e.g. fullsize-ansi, tkl-ansi, fullsize-iso, fullsize-jis, hhkb, alice, split, or an imported layout id.",
+      "type": "string"
+    },
+    "selectedProfile": {
+      "description": "Persisted manual profile selection (profile id). The effective profile may differ when an app rule matches.",
+      "type": "string"
+    },
+    "startWithWindows": {
+      "type": "boolean"
+    },
+    "theme": {
+      "enum": [
+        "dark",
+        "light"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "const": 2,
+      "description": "Config schema version. Files from a newer version are loaded read-only and never overwritten.",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "selectedLayout",
+    "selectedProfile",
+    "profiles"
+  ],
+  "title": "KeyGlow settings.json (config version 2)",
+  "type": "object"
+}

@@ -1,5 +1,7 @@
 mod commands;
+mod control;
 mod i18n;
+mod ipc;
 mod keyboard;
 mod platform;
 mod profiles;
@@ -440,6 +442,10 @@ pub fn run() {
             // never touches the hook, safety, or settings. No-op off
             // Windows.
             spawn_device_observer(app.handle().clone());
+            // Agent-native stage 1: read-only named-pipe IPC + state
+            // -meta event watcher on their own threads. Failure is
+            // logged inside and never blocks keyboard control.
+            let _ipc_hub = ipc::spawn(app.handle().clone());
             tray::setup(app.handle())?;
 
             if let Some(window) = app.get_webview_window("main") {

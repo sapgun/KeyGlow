@@ -741,3 +741,49 @@ Physical (needs the rig + the real boards):
    Press the left and right arrow keys in the bottom row, then the
    inner arrow keys in the number row. Expected: each pair glows
    together, and disabling ArrowLeft disables both.
+
+## Test 27 — Agent-native read surface (stage 1)
+
+Automated (CI): protocol crate tests (envelope roundtrip, error exit
+codes, no-keystroke field pinning, read-only method table), CLI crate
+tests (arg parsing, mock-server hello/status/refusal, embedded schema
+identity), app-side schema sync test (settings schema vs serialized
+model, protocol schema methods vs protocol crate), event hub tests
+(monotonic seq, lagged subscriber resync, closed subscriber pruning).
+
+Remote / physical (needs a real Windows session; not yet verified):
+
+1. With KeyGlow running (window visible and tray-only), run
+   `keyglow-cli status`, `status --json`, `devices --json`,
+   `doctor --json`, `capabilities --json`. Expected: exit 0, values
+   match the GUI (effective profile, Cat Lock, layer, device count).
+2. Quit KeyGlow from the tray and run `keyglow-cli status`.
+   Expected: exit 4, stderr JSON code `app_not_running`.
+   `keyglow-cli schema settings` still prints the schema, exit 0.
+3. Run `keyglow-cli watch`. Expected: first line is the snapshot,
+   then events as state changes: switch profile in the GUI
+   (`profile_changed`), toggle Cat Lock (`cat_lock_changed`), hold a
+   layer switch key (`layer_changed`), unplug/replug a keyboard
+   (`device_changed`), heartbeat every 30 s. No event contains a key
+   name, scan code, or pressed-key data.
+4. While `watch` runs, press the physical emergency chord.
+   Expected: `emergency_epoch_bumped` arrives, followed by the
+   Default-profile state; `status` shows `safetyPaused: true`.
+   Injected (synthetic) chord input must not produce this.
+5. From a different Windows user account in another session, try to
+   open `\\.\pipe\KeyGlow.v1.<session>` (for example with a second
+   CLI build or a pipe tool). Expected: access denied. From the same
+   account over a network path (`\\127.0.0.1\pipe\...`): refused
+   (`PIPE_REJECT_REMOTE_CLIENTS`).
+6. Send raw frames by hand: a non-hello first request, an oversized
+   frame (>64 KiB), garbage JSON, `{"method":"emergency.unlock"}`,
+   `{"method":"profiles.activate"}`. Expected: `invalid_request`,
+   connection closed after the error frame, `forbidden`, and
+   `unknown_method` respectively; the app and hook stay healthy.
+7. Squat the pipe name with another process before starting KeyGlow.
+   Expected: KeyGlow starts normally, keyboard control works, the
+   log records the IPC pipe as unavailable, CLI exits 4.
+8. Stall a `watch` consumer (suspend the process) while toggling
+   state more than 64 times, then resume. Expected: a
+   `resync_required` event with a fresh snapshot instead of a stale
+   backlog; typing latency is unaffected throughout.
