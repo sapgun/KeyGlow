@@ -452,6 +452,16 @@ fn enumerate_devices() -> Vec<(isize, DeviceInfo)> {
     }
 }
 
+/// Buffer length, in u16 elements, for a `RIDI_DEVICENAME` query
+/// whose reported size is `reported_size`. The reported size is a
+/// character count for this uiCommand only (see `device_details`),
+/// so the element count equals the reported size — dividing by two
+/// as if it were bytes is the heap-overflow bug this pins down.
+#[cfg(any(windows, test))]
+fn devicename_buf_len(reported_size: u32) -> usize {
+    reported_size as usize
+}
+
 /// Interface path + total key count for one keyboard handle.
 #[cfg(windows)]
 fn device_details(
@@ -468,8 +478,15 @@ fn device_details(
         if ret == u32::MAX || size == 0 {
             return None;
         }
-        // Size is in bytes; the name is UTF-16 including the terminator.
-        let mut buf = vec![0u16; (size as usize) / 2];
+        // RIDI_DEVICENAME is the one uiCommand whose size is a
+        // character count (WCHARs, terminator included), not a byte
+        // count. Allocating size/2 u16 elements here halved the
+        // buffer while `size` still told Windows the full character
+        // count, so the second call overran the heap and the process
+        // died with STATUS_HEAP_CORRUPTION on launch whenever a real
+        // keyboard enumerated (found in physical verification,
+        // 2026-12-30). The buffer must hold `size` u16 elements.
+        let mut buf = vec![0u16; devicename_buf_len(size)];
         let ret = GetRawInputDeviceInfoW(
             hdevice,
             RIDI_DEVICENAME,
@@ -571,5 +588,19 @@ fn hid_string(
         None
     } else {
         Some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::devicename_buf_len;
+
+    #[test]
+    fn devicename_size_is_characters_not_bytes() {
+        // A typical interface path reports ~90-120 characters. The
+        // buffer must hold that many u16 elements; size/2 was the
+        // heap overflow that crashed launch on a real keyboard.
+        assert_eq!(devicename_buf_len(104), 104);
+        assert_eq!(devicename_buf_len(1), 1);
     }
 }
