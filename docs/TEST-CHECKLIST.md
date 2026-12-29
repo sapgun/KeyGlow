@@ -424,6 +424,18 @@ Windows-only runtime behaviour below is verified by Windows CI
 (compiles) only — the automated checks settle on a real Windows
 machine, and the physical checks are all still unverified.
 
+Physical verification 2026-12-30 (built-in keyboard, CI installer
+from main 75c837f): the app crashed on launch in the interactive
+session with STATUS_HEAP_CORRUPTION (0xC0000374) right after
+"keyboard control active", every time; the same binary stayed up
+in a non-interactive SSH session where no keyboard enumerates.
+Root cause: `device_details` treated the `RIDI_DEVICENAME` size as
+bytes and allocated half the needed u16 buffer; that uiCommand
+reports a character count, so the second call overran the heap.
+Fixed by allocating the full reported size
+(`devicename_buf_len`, pinned by a unit test). Re-verify launch +
+device enumeration with the fixed build before the items below.
+
 Automated (once the observer exists):
 
 - `GetRawInputDeviceList` enumeration matches the devices the
