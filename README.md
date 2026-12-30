@@ -18,10 +18,14 @@ Click a key in the on-screen keyboard to disable it. Click again to bring it bac
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)](https://react.dev/)
 [![Local First](https://img.shields.io/badge/privacy-local--first-B6F25C)](#privacy)
 
+[Website](https://keyglow.trenchclub.dev/) · [X @0xSAPGUN](https://x.com/0xSAPGUN) · [GitHub](https://github.com/sapgun/KeyGlow)
+
+> **Status:** v0.1.0, pre-release. No public release has been published yet; build from source or grab a CI artifact. Physical-key verification on real hardware is still in progress.
+
 </div>
 
 <p align="center">
-  <img src="docs/assets/keyglow-main.webp" alt="KeyGlow main interface" width="100%" />
+  <img src="docs/assets/keyglow-gui-2026-12-30.jpg" alt="KeyGlow main window with the fixed keyboard stage, status bar, and settings drawer open" width="100%" />
 </p>
 
 ---
@@ -123,6 +127,10 @@ A small but practical feature: if a cat, child, cleaning cloth, or anything else
 
 Unlock with the Cat button or your emergency shortcut (configurable; `Ctrl + Shift + F12` by default).
 
+<p align="center">
+  <img src="docs/assets/keyglow-cat-lock.jpg" alt="A cat sitting on a glowing keyboard — Cat Lock keeps its paws from typing" width="100%" />
+</p>
+
 ### Emergency unlock
 
 `Ctrl + Shift + F12` cannot be disabled by a normal profile. It immediately re-enables all keys and switches back to the Default profile.
@@ -141,6 +149,10 @@ Current UI languages:
 - 한국어
 - 日本語
 
+### Connected keyboards (observation only)
+
+The settings drawer lists connected keyboards (interface path, VID/PID, friendly name when Windows provides one) and attributes presses to the keyboard they came from, updating on hotplug. This is observation only: per-device blocking is impossible without a driver, so KeyGlow does not promise it. A key the hook swallows may never produce a `WM_INPUT`, so the observer can go blind while filtering is active. System/phantom entries are folded away from the keyboard count.
+
 ### Agent CLI
 
 `keyglow-cli.exe` lets an AI agent or script read KeyGlow state and
@@ -157,7 +169,25 @@ release Cat Lock, reset the safety epoch, or inject keys, a plan
 cannot disable or remap the emergency escape keys, and no keystroke
 data is exposed. Live pipe behavior on real hardware is still being
 verified (Tests 27–28). See
-[docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md).
+[docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md). An agent-facing
+skill package lives in [skills/keyglow](skills/keyglow/SKILL.md),
+and the published JSON Schemas are in
+[docs/schema](docs/schema/protocol.schema.json).
+
+```text
+keyglow-cli status --json
+keyglow-cli doctor
+keyglow-cli plan preview --file plan.json --json
+keyglow-cli plan apply --plan-id ID --expected-revision N --json
+keyglow-cli undo --change-id ID
+keyglow-cli profile activate gaming --pinned
+keyglow-cli cat-lock enable --ttl 600
+```
+
+Preview first, check the diff, then apply with the preview's
+revision. A `conflict` means state moved — re-preview instead of
+forcing. Exit codes: 0 success, 2 validation/conflict, 3 boundary
+refusal, 4 app not running.
 
 ## How it works
 
@@ -293,12 +323,32 @@ More details: [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
 - [Known limitations](docs/LIMITATIONS.md)
 - [Manual test checklist](docs/TEST-CHECKLIST.md)
 - [Agent-native surface](docs/AGENT-NATIVE.md)
+- [Agent skill package](skills/keyglow/SKILL.md)
+- [JSON Schemas](docs/schema/protocol.schema.json)
+- [QMK / VIA](docs/QMK-VIA.md)
+- [Emergency shortcut](docs/EMERGENCY-SHORTCUT.md)
+- [Device research](docs/DEVICE-RESEARCH.md)
+- [Remapping ADR](docs/ADR-REMAPPING.md)
 
 ## Roadmap
 
 What is still ahead:
 
-- Device observer (Raw Input): built — the Devices panel lists connected keyboards (HID name, VID/PID, interface path) and attributes each press to its keyboard, updating on hotplug. Observation only: per-device blocking is impossible without a driver, so it is not promised. A key the hook swallows may never produce a `WM_INPUT`, so the observer can go blind while filtering is active.
+- **ASMR theme sounds** (in progress, not merged yet): procedural
+  key sounds with texture themes — River Pebble and Snap Brick —
+  off by default, physical key-down only, no per-key pitch that
+  could leak what you typed. Visual skins, a theme maker, and
+  profile-linked themes come after the audio core.
+- **MCP adapter**: a thin `keyglow-cli mcp` stdio layer over the
+  same validated plan service, so MCP clients get the same
+  preview/apply/undo flow and the same hard boundaries.
+- **Per-key RGB / reactive lighting / OpenRGB**: not implemented.
+  KeyGlow controls key behavior today, not keyboard lighting.
+- **macOS / Linux**: not yet. The input layer is Windows-specific.
+
+<p align="center">
+  <img src="docs/assets/keyglow-theme-teaser.jpg" alt="Theme teaser: pebble keycaps on the left half, brick keycaps on the right, lime glow — your keyboard, your vibe" width="100%" />
+</p>
 
 ## Contributing
 
@@ -336,5 +386,7 @@ PayPal support can be added once a public PayPal payment or PayPal.Me URL is ava
 Built with Tauri · Rust · React · TypeScript
 
 **KeyGlow — See your keyboard. Control every key.**
+
+[Website](https://keyglow.trenchclub.dev/) · [X @0xSAPGUN](https://x.com/0xSAPGUN) · [Update post (EN)](https://x.com/0xSAPGUN/status/2138063232548094081) · [업데이트 글 (KO)](https://x.com/0xSAPGUN/status/2138130884826148986)
 
 </div>
