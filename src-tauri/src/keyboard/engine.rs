@@ -687,7 +687,8 @@ impl FilterEngine {
                     EngineResult {
                         decision: HookDecision::Forward,
                         emergency: false,
-                        audible: true,
+                        // Auto-repeat forwards but stays silent.
+                        audible: first,
                         ui,
                         inject: vec![],
                         remapped_source: None,
