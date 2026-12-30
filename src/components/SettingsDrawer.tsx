@@ -86,6 +86,61 @@ export function SettingsDrawer({ open, onClose, onImportLayout, onQmk }: Setting
             />
             {t("startWithWindows")}
           </label>
+          <section className="mt-5 border-t border-border pt-4" aria-label={t("themeSoundTitle")}>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                checked={store.themeSound.enabled}
+                onChange={(event) =>
+                  void store.setThemeSound({ ...store.themeSound, enabled: event.target.checked })
+                }
+              />
+              <span className="font-medium text-inherit">{t("themeSoundTitle")}</span>
+            </label>
+            <p className="mt-1 text-xs leading-relaxed text-muted">{t("themeSoundHelp")}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {(["pebble", "brick"] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="kg-btn"
+                  aria-pressed={store.themeSound.themeId === id}
+                  style={
+                    store.themeSound.themeId === id
+                      ? { borderColor: "var(--kg-theme-glow, #B6F25C)" }
+                      : undefined
+                  }
+                  onClick={() => void store.setThemeSound({ ...store.themeSound, themeId: id })}
+                >
+                  {t(id === "pebble" ? "themeSoundPebble" : "themeSoundBrick")}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="kg-btn"
+                onClick={() => void store.previewThemeSound()}
+              >
+                {t("themeSoundPreview")}
+              </button>
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-xs text-muted">
+              {t("themeSoundVolume")}
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(store.themeSound.volume * 100)}
+                onChange={(event) =>
+                  void store.setThemeSound({
+                    ...store.themeSound,
+                    volume: Number(event.target.value) / 100,
+                  })
+                }
+                className="flex-1"
+              />
+              <span>{Math.round(store.themeSound.volume * 100)}%</span>
+            </label>
+          </section>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className="kg-btn" onClick={() => void store.enableAll()}>
               {t("enableAll")}

@@ -144,6 +144,12 @@ export interface EmergencyShortcutConfig {
   key: string;
 }
 
+export interface ThemeSoundSettings {
+  enabled: boolean;
+  themeId: "pebble" | "brick";
+  volume: number;
+}
+
 export interface AppSnapshot {  hookActive: boolean;
   hookError: string | null;
   layoutId: string;
@@ -161,6 +167,7 @@ export interface AppSnapshot {  hookActive: boolean;
   catLock: boolean;
   locale: string;
   theme: string;
+  themeSound: ThemeSoundSettings;
   persisted: boolean;
   persistError: string | null;
   persistErrorKind: string | null;

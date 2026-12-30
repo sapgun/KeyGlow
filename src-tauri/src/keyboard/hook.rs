@@ -213,6 +213,13 @@ fn start_windows_hook() -> Result<HookStart, String> {
                         }
                     }
                     drop(engine);
+                    // Theme sound PoC: the engine already decided this
+                    // press is audible (physical first down, not
+                    // blocked, not emergency). Atomic read + lock-free
+                    // try_push only; dropped when disabled or full.
+                    if result.audible {
+                        crate::audio::try_push_key(key);
+                    }
                     match result.ui {
                         Some((_, UiPulse::Down)) => {
                             let _ = shared.tx.try_send(HookEvent::KeyDown { code: key, seq });

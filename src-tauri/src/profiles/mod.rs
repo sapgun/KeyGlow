@@ -8,7 +8,7 @@ pub mod storage;
 pub use app_profiles::AppRule;
 pub use models::{
     remap_participant, validate_disable_key, validate_layer, validate_macro, validate_remap_rule,
-    AppConfig, LayerDef, LayerMode, MacroDef, MacroStepDef, Profile, RemapRule,
+    AppConfig, LayerDef, LayerMode, MacroDef, MacroStepDef, Profile, RemapRule, ThemeSound,
     DEFAULT_PROFILE_ID,
 };
 pub use storage::{load, save};

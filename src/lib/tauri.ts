@@ -267,6 +267,17 @@ export function setTheme(theme: string) {
   return invoke<string>("set_theme", { theme });
 }
 
+export function setThemeSound(enabled: boolean, themeId: string, volume: number) {
+  return invoke<{ enabled: boolean; themeId: string; volume: number }>(
+    "set_theme_sound",
+    { enabled, themeId, volume },
+  );
+}
+
+export function previewThemeSound(themeId: string, volume: number) {
+  return invoke<void>("preview_theme_sound", { themeId, volume });
+}
+
 function payloadCode(payload: unknown): string | null {
   if (typeof payload === "string" && payload.length > 0) {
     return payload;

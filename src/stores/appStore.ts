@@ -19,6 +19,7 @@ import type {
   PlanPreview,
   Profile,
   RemapRule,
+  ThemeSoundSettings,
 } from "../types/keyboard";
 import * as api from "../lib/tauri";
 import { setCustomLayouts } from "../lib/layouts";
@@ -81,6 +82,7 @@ interface AppStore {
   theme: Theme;
   onboarded: boolean;
   startWithWindows: boolean;
+  themeSound: ThemeSoundSettings;
   deviceName: string;
   emergencyShortcut: string;
   emergencyShortcutConfig: EmergencyShortcutConfig;
@@ -198,6 +200,8 @@ interface AppStore {
   resumeAuto: () => Promise<void>;
   markOnboarded: (layoutId: string) => Promise<void>;
   setAutostart: (enabled: boolean) => Promise<void>;
+  setThemeSound: (next: ThemeSoundSettings) => Promise<void>;
+  previewThemeSound: () => Promise<void>;
   setLocale: (locale: Locale) => Promise<void>;
   setTheme: (theme: Theme) => Promise<void>;
   toggleCatLock: () => Promise<void>;
@@ -249,6 +253,7 @@ function apply(snapshot: AppSnapshot): Partial<AppStore> | null {
     disabledKeys: snapshot.disabledKeys,
     onboarded: snapshot.onboarded,
     startWithWindows: snapshot.startWithWindows,
+    themeSound: snapshot.themeSound ?? { enabled: false, themeId: "pebble", volume: 0.5 },
     deviceName: snapshot.deviceName,
     emergencyShortcut: snapshot.emergencyShortcut,
     emergencyShortcutConfig: snapshot.emergencyShortcutConfig ?? { ctrl: true, shift: true, alt: false, key: "F12" },
@@ -336,6 +341,7 @@ export const useAppStore = create<AppStore>((set, get) => {
   theme: readStoredTheme(),
   onboarded: false,
   startWithWindows: false,
+  themeSound: { enabled: false, themeId: "pebble", volume: 0.5 },
   deviceName: "Generic Keyboard",
   emergencyShortcut: "Ctrl + Shift + F12",
   emergencyShortcutConfig: { ctrl: true, shift: true, alt: false, key: "F12" },
@@ -904,6 +910,38 @@ export const useAppStore = create<AppStore>((set, get) => {
       if (!isCurrentCommand(rev)) return;
       set({ startWithWindows: prev });
       await fail(err);
+    }
+  },
+
+  setThemeSound: async (next) => {
+    const rev = beginCommand();
+    const prev = get().themeSound;
+    set({ themeSound: next });
+    try {
+      const saved = await api.setThemeSound(next.enabled, next.themeId, next.volume);
+      if (!isCurrentCommand(rev)) return;
+      set({
+        themeSound: {
+          enabled: saved.enabled,
+          themeId: saved.themeId === "brick" ? "brick" : "pebble",
+          volume: saved.volume,
+        },
+        error: null,
+      });
+    } catch (err) {
+      if (!isCurrentCommand(rev)) return;
+      set({ themeSound: prev });
+      await fail(err);
+    }
+  },
+
+  previewThemeSound: async () => {
+    const { themeId, volume } = get().themeSound;
+    try {
+      await api.previewThemeSound(themeId, volume);
+    } catch {
+      // Preview is best-effort; a missing audio device is not an error
+      // worth blocking the settings drawer for.
     }
   },
 

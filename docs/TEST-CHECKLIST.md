@@ -890,3 +890,35 @@ Remote / physical (needs a real Windows session; not yet verified):
    the keyboard stage never scrolls off-screen; only the work area
    below it scrolls. Light theme and EN/KO/JA all render the new
    strings; reduced-motion disables drawer/pop/toast animation.
+
+## Test 30 — Theme sound PoC (physical listening)
+
+Added 2026-12-30 with the theme audio PoC (docs/THEME-AUDIO-POC.md).
+All items need a real Windows session with speakers/headphones;
+none are verified yet.
+
+1. Fresh install / old settings: theme sound is OFF, no sound on
+   typing, no audio device held. Open the settings drawer: toggle,
+   River Pebble / Snap Brick, volume, Preview are present in
+   EN/KO/JA.
+2. Press Preview with the toggle off. Expected: one pebble click at
+   the slider volume; typing stays silent.
+3. Enable, type normally. Expected: pebble sound per physical press,
+   wider keys and space lower; held-key auto-repeat does not
+   retrigger; volume slider changes loudness; switching to Snap
+   Brick is audibly brighter/shorter.
+4. Disable a key and press it; enable Cat Lock and press keys.
+   Expected: silence for blocked presses (no leak). Emergency chord
+   completion is silent and still unlocks.
+5. Remap a key, trigger a macro, hold a layer switch. Expected:
+   source/trigger/switch press sounds once; macro output keys and
+   remap target injection are silent.
+6. Type ~200 keys and read the log. Expected:
+   `theme sound latency: events=... p95~Xms max=Yms` with p95 in the
+   20–30 ms target band; perceived delay feels attached to the press.
+7. Switch the default output device while enabled; unplug/replug
+   headphones; sleep and resume. Expected: sound recovers within a
+   few seconds or after toggling; keyboard control never stalls.
+8. Restart the app. Expected: toggle/theme/volume persist; a
+   hand-edited invalid themeId/volume in settings.json repairs to
+   pebble / clamped volume instead of failing to load.
