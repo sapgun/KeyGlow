@@ -273,3 +273,67 @@ export interface DeviceStatusPayload {
   available: boolean;
   error: string | null;
 }
+
+/** Stage-2 plan operation (agent bar / Ctrl+K). Wire shape matches
+ * the keyglow-protocol vocabulary; boundary operations (emergency
+ * unlock, Cat Lock release, key injection) have no representation. */
+export type PlanOperation =
+  | { op: "key.disable"; profileId?: string; key: string }
+  | { op: "key.enable"; profileId?: string; key: string }
+  | { op: "remap.set"; profileId?: string; from: string; to: string }
+  | { op: "remap.delete"; profileId?: string; from: string }
+  | { op: "profile.activate"; profileId: string; mode: "pinned" | "auto" }
+  | { op: "profile.resume_auto" }
+  | { op: "cat_lock.enable"; ttlSec?: number };
+
+export interface PlanDiffEntry {
+  operationIndex: number;
+  op: string;
+  profileId: string | null;
+  summary: string;
+  before: unknown;
+  after: unknown;
+  changed: boolean;
+}
+
+export interface PlanInvariantCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** plan.preview result: validated diff, nothing applied yet. */
+export interface PlanPreview {
+  planId: string;
+  baseRevision: number;
+  expiresInSec: number;
+  changeCount: number;
+  diff: PlanDiffEntry[];
+  invariants: PlanInvariantCheck[];
+  undoable: boolean;
+}
+
+/** plan.apply / change.undo receipt. */
+export interface ChangeReceipt {
+  changeId: string;
+  planId: string | null;
+  requestId: string | null;
+  undoesChangeId: string | null;
+  baseRevision: number;
+  resultRevision: number;
+  summary: string;
+  changeCount: number;
+  undoable: boolean;
+  accepted: boolean;
+  applied: boolean;
+  persisted: boolean;
+  persistErrorKind: string | null;
+  /** Unix seconds when the change was applied. */
+  appliedAt: number;
+}
+
+/** Structured agent error crossing the Tauri boundary. */
+export interface AgentError {
+  code: string;
+  message: string;
+}

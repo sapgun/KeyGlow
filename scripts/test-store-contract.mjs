@@ -809,6 +809,93 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   check("T14 malformed input event dropped", input.key === "KeyE");
 }
 
+// ---------------------------------------------------------------- T15
+// GUI revamp: status reason, phantom devices, start-card gating,
+// density/toast store state, and the Ctrl+K plan flow over mock IPC.
+{
+  const gui = await import(`../src/lib/gui-model.ts?case=gui`);
+  check("T15 reason manual", gui.profileReason("manual", null).kind === "manual");
+  const appRule = gui.profileReason("app-rule", "Code.exe");
+  check("T15 reason app-rule carries exe", appRule.kind === "app-rule" && appRule.exe === "Code.exe");
+  check("T15 reason safety-paused", gui.profileReason("safety-paused", null).kind === "safety-paused");
+  check("T15 reason default", gui.profileReason("default", null).kind === "default");
+
+  const phantom = { id: "\\\\?\\Microsoft Keyboard RID\\0", name: "Unknown keyboard", vendorId: null, productId: null, keysTotal: 0, hasInput: false, lastKey: null, lastSeenMs: null };
+  const real = { id: "\\\\?\\HID#VID_048D&PID_C966#1", name: "Keyboard VID_048D PID_C966", vendorId: 0x048d, productId: 0xc966, keysTotal: 488, hasInput: false, lastKey: null, lastSeenMs: null };
+  check("T15 phantom RID entry folds away", gui.isPhantomDevice(phantom) === true);
+  check("T15 real keyboard is not phantom", gui.isPhantomDevice(real) === false);
+  check("T15 nonsense key total hidden", gui.displayKeysTotal(real) === null);
+  check("T15 plausible key total shown", gui.displayKeysTotal({ ...real, keysTotal: 104 }) === 104);
+  check("T15 zero key total hidden", gui.displayKeysTotal(phantom) === null);
+
+  const emptyProfile = { id: "default", name: "Default", layout: "tkl-ansi", disabledKeys: [], remappings: [], macros: [], layers: [], builtin: true };
+  check("T15 no rules shows start cards", gui.hasAnyRules([emptyProfile], 0) === false);
+  check("T15 disabled key counts as a rule", gui.hasAnyRules([{ ...emptyProfile, disabledKeys: ["CapsLock"] }], 0) === true);
+  check("T15 app rule counts as a rule", gui.hasAnyRules([emptyProfile], 1) === true);
+
+  check("T15 emergency main key detected", gui.isEmergencyKey("KeyU", "KeyU") === true);
+  check("T15 F12 backup detected", gui.isEmergencyKey("F12", "KeyU") === true);
+  check("T15 ordinary key is not emergency", gui.isEmergencyKey("CapsLock", "KeyU") === false);
+  check(
+    "T15 plan disabling emergency key flagged",
+    gui.planTouchesEmergencyKey([{ op: "key.disable", key: "F12" }], "KeyU") === true,
+  );
+  check(
+    "T15 plan disabling Caps Lock is fine",
+    gui.planTouchesEmergencyKey(gui.PRESET_PLANS.disableCapsLock("default"), "KeyU") === false,
+  );
+  check(
+    "T15 diff keys from win preset",
+    gui.planDiffKeys(gui.PRESET_PLANS.disableWinKeys("gaming")).join(",") === "MetaLeft,MetaRight",
+  );
+
+  const useAppStore = await freshStore();
+  __resetInvoke();
+  const preview = {
+    planId: "plan-1", baseRevision: 7, expiresInSec: 300, changeCount: 1,
+    diff: [{ operationIndex: 0, op: "key.disable", profileId: "default", summary: "disable CapsLock", before: "on", after: "off", changed: true }],
+    invariants: [{ name: "emergency", ok: true, detail: "unaffected" }],
+    undoable: true,
+  };
+  const receipt = {
+    changeId: "change-1", planId: "plan-1", requestId: "gui-plan-1", undoesChangeId: null,
+    baseRevision: 7, resultRevision: 8, summary: "disable CapsLock", changeCount: 1,
+    undoable: true, accepted: true, applied: true, persisted: true, persistErrorKind: null, appliedAt: 1,
+  };
+  let applyArgs = null;
+  let undoArgs = null;
+  __mockInvoke("agent_plan_preview", (args) => {
+    check("T15 preview sends operations", args.operations[0].op === "key.disable");
+    return preview;
+  });
+  __mockInvoke("agent_plan_apply", (args) => { applyArgs = args; return receipt; });
+  __mockInvoke("agent_change_undo", (args) => { undoArgs = args; return { ...receipt, changeId: "change-2", undoesChangeId: "change-1" }; });
+  __mockInvoke("get_app_state", () => snap({ runtimeRevision: 8, disabledKeys: ["CapsLock"] }));
+  __mockInvoke("get_devices", () => ({ devices: [], available: true, error: null, safetyEpoch: 0, runtimeRevision: 8 }));
+
+  const st = useAppStore.getState();
+  const gotPreview = await st.previewPlan(gui.PRESET_PLANS.disableCapsLock("default"));
+  check("T15 preview returns diff", gotPreview.changeCount === 1 && gotPreview.diff[0].changed === true);
+  const gotReceipt = await st.applyPlan(gotPreview);
+  check("T15 apply sends plan id and revision", applyArgs.plan_id === "plan-1" && applyArgs.expected_revision === 7);
+  check("T15 apply returns receipt", gotReceipt.changeId === "change-1" && gotReceipt.undoable === true);
+  check("T15 apply hydrates new state", useAppStore.getState().disabledKeys.includes("CapsLock"));
+  const undoReceipt = await st.undoChange("change-1");
+  check("T15 undo sends change id", undoArgs.change_id === "change-1");
+  check("T15 undo receipt links original", undoReceipt.undoesChangeId === "change-1");
+
+  st.setDensity("list");
+  check("T15 density toggle sticks", useAppStore.getState().density === "list");
+  check("T15 density persists locally", localStorage.getItem("keyglow-density") === "list");
+  st.selectKey("CapsLock");
+  check("T15 inspector selection", useAppStore.getState().selectedKey === "CapsLock");
+  st.showToast("Caps Lock off", { key: "CapsLock" });
+  const toast = useAppStore.getState().toast;
+  check("T15 toast carries undo key", toast !== null && toast.undoKey === "CapsLock");
+  st.clearToast();
+  check("T15 toast clears", useAppStore.getState().toast === null);
+}
+
 console.log(`\n${passed} assertions passed`);
 // The store arms 8s stale-check timers (PRESS_STALE_CHECK_MS); they keep
 // the event loop alive long after the tests finish. Exit explicitly.

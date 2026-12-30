@@ -850,3 +850,43 @@ Remote / physical (needs a real Windows session; not yet verified):
     unaffected during preview/apply.
 11. Quit KeyGlow and run `keyglow-cli plan preview --file plan.json`.
     Expected: exit 4, code `app_not_running`.
+
+## Test 29 — GUI revamp (fixed stage, cards, inspector, Ctrl+K)
+
+1. Launch with no rules configured. Expected: trust banner and four
+   start cards under a fixed keyboard stage; status bar shows control
+   state, active profile with reason, disabled count, density toggle.
+   Dismiss the trust banner, restart: it stays dismissed.
+2. Click Caps Lock on the stage. Expected: lime selection ring,
+   inspector shows its state in the current profile; Turn off dims
+   the key, toast appears with Undo; Undo restores it. Physical
+   Caps Lock input follows the disabled state.
+3. Add any rule, restart. Expected: start cards are folded away;
+   inspector and rule tabs (remapping / app profiles / macros /
+   layers) remain. Switch to list density: all panels stack and the
+   stage stays visible while the work area scrolls.
+4. Open the settings drawer. Expected: layout selector, layout
+   import, profile management, devices, emergency shortcut, QMK/VIA,
+   autostart, enable-all, reset-profile are all reachable. Device
+   list shows real keyboards first; phantom/system entries are
+   folded under "System entries"; no implausible key totals (e.g.
+   488) are printed; before enumeration completes the header reads
+   "Checking keyboards…", not "unavailable".
+5. Switch foreground apps with an app rule, then pin a profile
+   manually. Expected: status-bar reason changes between
+   "auto · <exe> in front" and "manual pin" without opening panels.
+6. Press Ctrl+K, choose "Disable Win keys in this profile".
+   Expected: diff card lists the change, Win keys glow amber on the
+   stage, simulation line says emergency unlock is unaffected.
+   Apply: Win keys stop working in this profile only, toast offers
+   Undo; Undo restores them. Cancel path applies nothing.
+7. Ctrl+K, build a change disabling the emergency main key or F12.
+   Expected: physical-only policy refusal, no preview, no change.
+   "Change the emergency unlock…" preset shows the same policy.
+8. Ctrl+K Cat Lock preset, apply. Expected: big locked banner with
+   release guidance; undo is not offered for the lock itself;
+   release works via the cat button and the physical chord only.
+9. Resize the window small and expand every panel/tab. Expected:
+   the keyboard stage never scrolls off-screen; only the work area
+   below it scrolls. Light theme and EN/KO/JA all render the new
+   strings; reduced-motion disables drawer/pop/toast animation.

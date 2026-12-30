@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AgentError,
   AppProfileStatus,
+  ChangeReceipt,
   AppRule,
   AppSnapshot,
   AutoSwitchedPayload,
@@ -16,6 +18,8 @@ import type {
   KeyboardLayout,
   LayerDef,
   MacroDef,
+  PlanOperation,
+  PlanPreview,
   PressedSnapshot,
   Profile,
   QmkImportPreview,
@@ -549,4 +553,41 @@ export function onDeviceStatusChanged(
     // start; a malformed payload is dropped.
     if (payload) handler(payload);
   });
+}
+
+// Ctrl+K agent bar: the stage-2 write service over Tauri commands.
+// Same validation, invariants, and receipts as the named pipe.
+export function agentPlanPreview(operations: PlanOperation[]) {
+  return invoke<PlanPreview>("agent_plan_preview", { operations });
+}
+
+export function agentPlanApply(
+  planId: string,
+  expectedRevision: number,
+  requestId: string,
+) {
+  return invoke<ChangeReceipt>("agent_plan_apply", {
+    plan_id: planId,
+    expected_revision: expectedRevision,
+    request_id: requestId,
+  });
+}
+
+export function agentChangeUndo(changeId: string, requestId: string) {
+  return invoke<ChangeReceipt>("agent_change_undo", {
+    change_id: changeId,
+    request_id: requestId,
+  });
+}
+
+/** Agent commands reject with the structured {code, message} JSON;
+ * anything else is normalized so the UI always has a code to show. */
+export function parseAgentError(err: unknown): AgentError {
+  if (err && typeof err === "object" && "code" in err && "message" in err) {
+    const e = err as { code: unknown; message: unknown };
+    if (typeof e.code === "string" && typeof e.message === "string") {
+      return { code: e.code, message: e.message };
+    }
+  }
+  return { code: "internal", message: String(err) };
 }
