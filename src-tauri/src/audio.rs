@@ -706,6 +706,11 @@ mod wasapi {
     const IID_I_AUDIO_RENDER_CLIENT: GUID = GUID::from_u128(0xf294acfc_3146_4483_a7bf_addca7c260e2);
     /// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT.
     const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
+
+    /// windows-sys GUID has no PartialEq; compare fields.
+    fn guid_eq(a: &GUID, b: &GUID) -> bool {
+        a.data1 == b.data1 && a.data2 == b.data2 && a.data3 == b.data3 && a.data4 == b.data4
+    }
     const WAVE_FORMAT_PCM: u16 = 1;
     const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
     const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
@@ -790,9 +795,10 @@ mod wasapi {
         let sample_format = if format.wFormatTag == WAVE_FORMAT_IEEE_FLOAT
             || (format.wFormatTag == WAVE_FORMAT_EXTENSIBLE
                 && format.cbSize >= 22
-                && std::ptr::read_unaligned((format_ptr as *const u8).add(24) as *const GUID)
-                    == SUBTYPE_IEEE_FLOAT)
-        {
+                && guid_eq(
+                    &std::ptr::read_unaligned((format_ptr as *const u8).add(24) as *const GUID),
+                    &SUBTYPE_IEEE_FLOAT,
+                )) {
             SampleFormat::F32
         } else if format.wFormatTag == WAVE_FORMAT_PCM && format.wBitsPerSample == 16 {
             SampleFormat::I16
