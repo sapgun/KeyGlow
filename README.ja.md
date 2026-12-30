@@ -18,6 +18,10 @@ Windows 向けの軽量・ローカルファーストなビジュアルキーボ
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)](https://react.dev/)
 [![Local First](https://img.shields.io/badge/privacy-local--first-B6F25C)](#プライバシー)
 
+[ウェブサイト](https://keyglow.trenchclub.dev/) · [X @0xSAPGUN](https://x.com/0xSAPGUN) · [GitHub](https://github.com/sapgun/KeyGlow)
+
+> **ステータス:** v0.1.0、プレリリースです。公開リリースはまだ発行されていないため、ソースからビルドするか CI アーティファクトを使ってください。実機での物理キー検証は進行中です。
+
 </div>
 
 ---
@@ -49,24 +53,9 @@ KeyGlow の状態表現はシンプルです。
 
 ### スクリーンショット
 
-リリースビルドから実際の Windows アプリ画面を撮影し、ここに掲載する予定です。
-
-推奨キャプチャ:
-
-- 約 `1440 × 900` のウィンドウ
-- `デスクトップキーボード（テンキーあり）` を選択
-- 2〜3 個のキーを無効化
-- 可能なら 1 キーが押下中で発光している状態
-- Windows スケーリング 100% または 125%
-- `docs/assets/keyglow-main.png` として保存
-
-後で以下に置き換えます。
-
-```html
 <p align="center">
-  <img src="docs/assets/keyglow-main.png" alt="KeyGlow メイン画面" width="100%" />
+  <img src="docs/assets/keyglow-gui-2026-12-30.jpg" alt="固定キーボードステージ、上部ステータスバー、設定ドロワーが開いた KeyGlow メイン画面" width="100%" />
 </p>
-```
 
 ## 主な機能
 
@@ -140,6 +129,10 @@ QMK `keymap.json` や VIA JSON ファイルをプロファイルにインポー�
 
 Cat ボタン、または緊急ショートカット（設定可能。既定値は `Ctrl + Shift + F12`）で解除できます。
 
+<p align="center">
+  <img src="docs/assets/keyglow-cat-lock.jpg" alt="光るキーボードの上に座る猫 — Cat Lock がその足から入力を守ります" width="100%" />
+</p>
+
 ### 緊急解除
 
 `Ctrl + Shift + F12` は通常のプロファイルでは無効化できません。実行するとすべてのキーを即座に有効化し、Default プロファイルに戻ります。
@@ -158,6 +151,10 @@ Cat ボタン、または緊急ショートカット（設定可能。既定値�
 - 한국어
 - 日本語
 
+### 接続中のキーボード（観測専用）
+
+設定ドロワーに接続中のキーボード一覧（インターフェースパス、VID/PID、Windows が提供する場合はフレンドリー名）が表示され、入力がどのキーボードからのものか示され、ホットプラグ時に更新されます。観測専用です。ドライバーなしのデバイス別ブロックは不可能なため約束しません。フックが飲み込んだキーは `WM_INPUT` が届かないことがあり、フィルタリング中は観測が途切れる場合があります。システム/ファントム項目はキーボード数から除外して折りたたんで表示します。
+
 ### エージェント CLI
 
 `keyglow-cli.exe` を使うと、AI エージェントやスクリプトが GUI を
@@ -174,7 +171,25 @@ resume-auto`、`cat-lock enable`（任意の TTL）を提供します。
 キー注入のコマンドはなく、plan で緊急解除キーを無効化や
 リマップすることもできず、キー入力データも公開されません。
 実機でのパイプ動作はまだ検証中です（Test 27–28）。詳細:
-[docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md)
+[docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md)。
+エージェント向けスキルパッケージは
+[skills/keyglow](skills/keyglow/SKILL.md)、公開 JSON スキーマは
+[docs/schema](docs/schema/protocol.schema.json) にあります。
+
+```text
+keyglow-cli status --json
+keyglow-cli doctor
+keyglow-cli plan preview --file plan.json --json
+keyglow-cli plan apply --plan-id ID --expected-revision N --json
+keyglow-cli undo --change-id ID
+keyglow-cli profile activate gaming --pinned
+keyglow-cli cat-lock enable --ttl 600
+```
+
+まず preview で diff を確認し、preview の revision で apply
+します。`conflict` が出たら状態が動いたということなので、強制
+せず再 preview してください。終了コード: 0 成功、2 検証/競合、
+3 境界拒否、4 アプリ未起動。
 
 ## 仕組み
 
@@ -300,12 +315,34 @@ KeyGlow は通常のユーザーモード内で動作するよう設計されて
 - [Known limitations](docs/LIMITATIONS.md)
 - [Manual test checklist](docs/TEST-CHECKLIST.md)
 - [Agent-native surface](docs/AGENT-NATIVE.md)
+- [Agent skill package](skills/keyglow/SKILL.md)
+- [JSON Schemas](docs/schema/protocol.schema.json)
+- [QMK / VIA](docs/QMK-VIA.md)
+- [Emergency shortcut](docs/EMERGENCY-SHORTCUT.md)
+- [Device research](docs/DEVICE-RESEARCH.md)
+- [Remapping ADR](docs/ADR-REMAPPING.md)
 
 ## ロードマップ
 
 今後残っている項目:
 
-- デバイスオブザーバー（Raw Input）: 構築済み — デバイスパネルに接続中のキーボード（HID 名、VID/PID、インターフェースパス）が一覧表示され、各入力がどのキーボードからのものか示され、ホットプラグ時に更新されます。観測専用です。ドライバーなしのデバイス別ブロックは不可能なため約束しません。フックが飲み込んだキーは `WM_INPUT` が届かないことがあり、フィルタリング中は観測が途切れる場合があります。
+- **ASMR テーマサウンド**（進行中、まだマージ前）: 手続き的に合成
+  するキー音と質感テーマ — River Pebble（小石）と Snap Brick
+  （ブリック）— 既定でオフ、物理 key-down のみ発音、入力内容を
+  漏らすキー固定ピッチは使いません。ビジュアルスキン、テーマ
+  メーカー、プロファイル連動テーマはオーディオコアの次です。
+- **MCP アダプター**: 同じ検証済み plan サービスの上に薄い
+  `keyglow-cli mcp` stdio 層を載せ、MCP クライアントにも同じ
+  preview/apply/undo フローと同じ安全境界を使わせます。
+- **キー別 RGB / リアクティブライティング / OpenRGB**: 未実装
+  です。現在の KeyGlow はキーボードの照明ではなくキー動作を
+  制御します。
+- **macOS / Linux**: まだありません。入力レイヤーは Windows
+  専用です。
+
+<p align="center">
+  <img src="docs/assets/keyglow-theme-teaser.jpg" alt="テーマティーザー: 左半分は小石キーキャップ、右半分はブリックキーキャップ、ライムのグロー — your keyboard, your vibe" width="100%" />
+</p>
 
 ## コントリビューション
 
@@ -343,5 +380,7 @@ PayPal は公開 PayPal 決済リンクまたは PayPal.Me URL が用意でき�
 Built with Tauri · Rust · React · TypeScript
 
 **KeyGlow — キーボードを見て、すべてのキーをコントロール。**
+
+[ウェブサイト](https://keyglow.trenchclub.dev/) · [X @0xSAPGUN](https://x.com/0xSAPGUN) · [Update post (EN)](https://x.com/0xSAPGUN/status/2138063232548094081) · [업데이트 글 (KO)](https://x.com/0xSAPGUN/status/2138130884826148986)
 
 </div>

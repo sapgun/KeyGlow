@@ -18,6 +18,10 @@ Windows용 경량·로컬 우선 비주얼 키보드 컨트롤러입니다.
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111)](https://react.dev/)
 [![Local First](https://img.shields.io/badge/privacy-local--first-B6F25C)](#프라이버시)
 
+[웹사이트](https://keyglow.trenchclub.dev/) · [X @0xSAPGUN](https://x.com/0xSAPGUN) · [GitHub](https://github.com/sapgun/KeyGlow)
+
+> **상태:** v0.1.0, 프리릴리스입니다. 아직 공개 릴리스는 발행되지 않았으니 소스에서 빌드하거나 CI 아티팩트를 사용하세요. 실기기 물리 키 검증은 진행 중입니다.
+
 </div>
 
 ---
@@ -49,24 +53,9 @@ KeyGlow의 핵심 상태 표현은 단순합니다.
 
 ### 스크린샷
 
-릴리스 빌드에서 실제 Windows 앱 화면을 캡처한 뒤 여기에 넣을 예정입니다.
-
-권장 캡처:
-
-- 약 `1440 × 900` 창 크기
-- `데스크톱 키보드 (숫자패드 있음)` 선택
-- 2~3개 키 비활성화 상태
-- 가능하면 한 키가 눌려 형광으로 점등된 상태
-- Windows 배율 100% 또는 125%
-- `docs/assets/keyglow-main.png`로 저장
-
-추후 아래와 같이 교체합니다.
-
-```html
 <p align="center">
-  <img src="docs/assets/keyglow-main.png" alt="KeyGlow 메인 화면" width="100%" />
+  <img src="docs/assets/keyglow-gui-2026-12-30.jpg" alt="고정 키보드 무대, 상단 상태 바, 설정 드로어가 열린 KeyGlow 메인 화면" width="100%" />
 </p>
-```
 
 ## 주요 기능
 
@@ -140,6 +129,10 @@ QMK `keymap.json`이나 VIA JSON 파일을 프로필로 가져올 수 있습니�
 
 Cat 버튼 또는 긴급 단축키(설정 가능, 기본값 `Ctrl + Shift + F12`)로 해제할 수 있습니다.
 
+<p align="center">
+  <img src="docs/assets/keyglow-cat-lock.jpg" alt="빛나는 키보드 위에 앉은 고양이 — Cat Lock이 발 입력으로부터 지켜줍니다" width="100%" />
+</p>
+
 ### 긴급 해제
 
 `Ctrl + Shift + F12`는 일반 프로필에서 비활성화할 수 없습니다. 실행 즉시 모든 키를 다시 활성화하고 Default 프로필로 돌아갑니다.
@@ -158,6 +151,10 @@ Cat 버튼 또는 긴급 단축키(설정 가능, 기본값 `Ctrl + Shift + F12`
 - 한국어
 - 日本語
 
+### 연결된 키보드 (관찰 전용)
+
+설정 드로어에 연결된 키보드 목록(인터페이스 경로, VID/PID, Windows가 제공하는 경우 친화 이름)이 표시되고, 입력이 어느 키보드에서 왔는지 보여주며 핫플러그 시 갱신됩니다. 관찰 전용입니다. 드라이버 없이는 기기별 차단이 불가능하므로 약속하지 않습니다. 훅이 삼킨 키는 `WM_INPUT`이 오지 않을 수 있어 필터링 중에는 관찰이 끊길 수 있습니다. 시스템/팬텀 항목은 키보드 개수에서 제외하고 접어 표시합니다.
+
 ### 에이전트 CLI
 
 `keyglow-cli.exe`로 AI 에이전트나 스크립트가 GUI를 누르지 않고
@@ -173,7 +170,25 @@ pipe로 통신합니다(소유자 전용 DACL, 네트워크 없음). 설계상 �
 plan으로 긴급 해제 키를 끄거나 리매핑할 수도 없으며, 키 입력
 데이터도 노출되지 않습니다. 실기기에서의 파이프 동작은 아직
 검증 중입니다(Test 27–28).
-자세한 내용: [docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md)
+자세한 내용: [docs/AGENT-NATIVE.md](docs/AGENT-NATIVE.md).
+에이전트용 스킬 패키지는 [skills/keyglow](skills/keyglow/SKILL.md),
+공개 JSON 스키마는 [docs/schema](docs/schema/protocol.schema.json)에
+있습니다.
+
+```text
+keyglow-cli status --json
+keyglow-cli doctor
+keyglow-cli plan preview --file plan.json --json
+keyglow-cli plan apply --plan-id ID --expected-revision N --json
+keyglow-cli undo --change-id ID
+keyglow-cli profile activate gaming --pinned
+keyglow-cli cat-lock enable --ttl 600
+```
+
+먼저 preview로 diff를 확인하고, preview의 revision으로 apply합니다.
+`conflict`가 나오면 상태가 움직인 것이니 강제하지 말고 다시
+preview하세요. 종료 코드: 0 성공, 2 검증/충돌, 3 경계 거부,
+4 앱 미실행.
 
 ## 동작 방식
 
@@ -299,12 +314,32 @@ KeyGlow는 일반 사용자 모드에서만 동작하도록 설계했습니다.
 - [Known limitations](docs/LIMITATIONS.md)
 - [Manual test checklist](docs/TEST-CHECKLIST.md)
 - [Agent-native surface](docs/AGENT-NATIVE.md)
+- [Agent skill package](skills/keyglow/SKILL.md)
+- [JSON Schemas](docs/schema/protocol.schema.json)
+- [QMK / VIA](docs/QMK-VIA.md)
+- [Emergency shortcut](docs/EMERGENCY-SHORTCUT.md)
+- [Device research](docs/DEVICE-RESEARCH.md)
+- [Remapping ADR](docs/ADR-REMAPPING.md)
 
 ## 로드맵
 
 앞으로 남은 작업:
 
-- 기기 관찰자(Raw Input): 구축 완료 — 기기 패널에 연결된 키보드(HID 이름, VID/PID, 인터페이스 경로)가 나열되고 각 입력이 어느 키보드에서 왔는지 표시되며, 핫플러그 시 갱신됩니다. 관찰 전용입니다. 드라이버 없이는 기기별 차단이 불가능하므로 약속하지 않습니다. 훅이 삼킨 키는 `WM_INPUT`이 오지 않을 수 있어 필터링 중에는 관찰이 끊길 수 있습니다.
+- **ASMR 테마 사운드** (진행 중, 아직 머지 전): 절차적으로 합성하는
+  키 소리와 질감 테마 — 조약돌(River Pebble)과 브릭(Snap Brick) —
+  기본 꺼짐, 물리 key-down에만 소리가 나고, 입력 내용을 새게 할
+  키별 고정 음높이는 쓰지 않습니다. 시각 스킨, 테마 메이커,
+  프로필 연동 테마는 오디오 코어 다음입니다.
+- **MCP 어댑터**: 같은 검증된 plan 서비스 위에 얇은
+  `keyglow-cli mcp` stdio 층을 올려, MCP 클라이언트도 같은
+  preview/apply/undo 흐름과 같은 안전 경계를 쓰게 합니다.
+- **키별 RGB / 반응형 라이팅 / OpenRGB**: 미구현입니다. 지금
+  KeyGlow는 키보드 조명이 아니라 키 동작을 제어합니다.
+- **macOS / Linux**: 아직 없습니다. 입력 레이어는 Windows 전용입니다.
+
+<p align="center">
+  <img src="docs/assets/keyglow-theme-teaser.jpg" alt="테마 티저: 왼쪽은 조약돌 키캡, 오른쪽은 브릭 키캡, 라임 글로우 — your keyboard, your vibe" width="100%" />
+</p>
 
 ## 기여
 
@@ -342,5 +377,7 @@ PayPal은 공개 PayPal 결제 링크 또는 PayPal.Me 주소가 준비되면 �
 Tauri · Rust · React · TypeScript로 제작
 
 **KeyGlow — 키보드를 보고, 모든 키를 제어하세요.**
+
+[웹사이트](https://keyglow.trenchclub.dev/) · [X @0xSAPGUN](https://x.com/0xSAPGUN) · [업데이트 글 (한글)](https://x.com/0xSAPGUN/status/2138130884826148986) · [Update post (EN)](https://x.com/0xSAPGUN/status/2138063232548094081)
 
 </div>
