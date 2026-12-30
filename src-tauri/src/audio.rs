@@ -805,10 +805,8 @@ mod wasapi {
         } else {
             CoTaskMemFree(format_ptr as *const c_void);
             release::<()>(client);
-            return Err(format!(
-                "unsupported mix format tag {} bits {}",
-                format.wFormatTag, format.wBitsPerSample
-            ));
+            let (tag, bits) = (format.wFormatTag, format.wBitsPerSample);
+            return Err(format!("unsupported mix format tag {tag} bits {bits}"));
         };
 
         let mut default_period: i64 = 0;
