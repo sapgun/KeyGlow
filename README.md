@@ -123,6 +123,10 @@ A small but practical feature: if a cat, child, cleaning cloth, or anything else
 
 Unlock with the Cat button or your emergency shortcut (configurable; `Ctrl + Shift + F12` by default).
 
+### Theme sound (PoC)
+
+Optional procedural key sounds — River Pebble (low round click) and Snap Brick (bright plastic snap) — synthesized locally with no sample files. Off by default; enable it in the settings drawer, pick a theme and volume, and use Preview to hear it first. Only physical key presses sound: blocked keys, Cat Lock, repeats, and injected input stay silent, and the sound carries only a size class (normal / wide / space) plus small random variation, never which key you pressed.
+
 ### Emergency unlock
 
 `Ctrl + Shift + F12` cannot be disabled by a normal profile. It immediately re-enables all keys and switches back to the Default profile.

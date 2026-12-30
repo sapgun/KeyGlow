@@ -549,6 +549,56 @@ pub struct Profile {
     pub builtin: bool,
 }
 
+/// Theme sound PoC settings (ASMR themes). Default OFF: sound is an
+/// explicit opt-in because key sounds can leak typing to bystanders.
+/// Additive field; config version stays 2 and old files load with the
+/// default (off / pebble / 0.5).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemeSound {
+    #[serde(default)]
+    pub enabled: bool,
+    /// "pebble" (River Pebble) | "brick" (Snap Brick).
+    #[serde(default = "default_theme_sound_id")]
+    pub theme_id: String,
+    /// Master volume 0.0..=1.0.
+    #[serde(default = "default_theme_sound_volume")]
+    pub volume: f32,
+}
+
+fn default_theme_sound_id() -> String {
+    "pebble".to_string()
+}
+fn default_theme_sound_volume() -> f32 {
+    0.5
+}
+
+impl Default for ThemeSound {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            theme_id: default_theme_sound_id(),
+            volume: default_theme_sound_volume(),
+        }
+    }
+}
+
+impl ThemeSound {
+    /// Repair out-of-range values from disk or IPC. Unknown theme ids
+    /// fall back to pebble rather than failing the whole config.
+    pub fn normalized(mut self) -> Self {
+        if crate::audio::SoundTheme::from_id(&self.theme_id).is_none() {
+            tracing::warn!("unknown theme sound id {:?}; falling back to pebble", self.theme_id);
+            self.theme_id = default_theme_sound_id();
+        }
+        if !self.volume.is_finite() {
+            self.volume = default_theme_sound_volume();
+        }
+        self.volume = self.volume.clamp(0.0, 1.0);
+        self
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -580,6 +630,9 @@ pub struct AppConfig {
     /// Master switch for automatic profile switching (S5). Persisted.
     #[serde(default = "default_true")]
     pub auto_profile_enabled: bool,
+    /// Theme sound PoC (ASMR themes). Persisted; default OFF.
+    #[serde(default)]
+    pub theme_sound: ThemeSound,
     /// Runtime-only: the file was written by a newer KeyGlow. Never
     /// serialized back and never overwritten by `save` (see
     /// `AppState::persist`): non-destructive fallback, read-only mode.
@@ -621,6 +674,7 @@ impl Default for AppConfig {
             custom_layouts: vec![],
             app_rules: vec![],
             auto_profile_enabled: true,
+            theme_sound: ThemeSound::default(),
             future_version: false,
             loaded_version: CONFIG_VERSION,
         }
@@ -703,6 +757,7 @@ impl AppConfig {
     /// Validate and repair a current-version config. Idempotent: running it
     /// twice changes nothing the second time.
     pub fn normalize(mut self) -> Self {
+        self.theme_sound = std::mem::take(&mut self.theme_sound).normalized();
         if self.emergency_shortcut.compile().is_err() {
             tracing::warn!("invalid emergency shortcut; restoring Ctrl+Shift+F12");
             self.emergency_shortcut = Default::default();
@@ -929,6 +984,35 @@ impl AppConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_sound_defaults_off_and_repairs_bad_values() {
+        // Old settings files have no themeSound field at all.
+        let cfg: AppConfig = serde_json::from_str("{}").unwrap();
+        let cfg = cfg.migrate();
+        assert!(!cfg.theme_sound.enabled);
+        assert_eq!(cfg.theme_sound.theme_id, "pebble");
+        assert_eq!(cfg.theme_sound.volume, 0.5);
+
+        let repaired = ThemeSound {
+            enabled: true,
+            theme_id: "nope".into(),
+            volume: 7.5,
+        }
+        .normalized();
+        assert_eq!(repaired.theme_id, "pebble");
+        assert_eq!(repaired.volume, 1.0);
+        assert_eq!(
+            ThemeSound {
+                enabled: true,
+                theme_id: "brick".into(),
+                volume: f32::NAN,
+            }
+            .normalized()
+            .volume,
+            0.5
+        );
+    }
 
     fn write_config(dir: &std::path::Path, name: &str, raw: &str) -> std::path::PathBuf {
         let path = dir.join(name);

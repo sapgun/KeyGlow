@@ -30,6 +30,8 @@ pub struct AppSnapshot {
     pub cat_lock: bool,
     pub locale: String,
     pub theme: String,
+    /// Theme sound PoC settings (default OFF).
+    pub theme_sound: crate::profiles::ThemeSound,
     /// Whether the on-disk settings match the in-memory config (HF-03).
     pub persisted: bool,
     /// Last persist failure message, if the on-disk config is stale.
@@ -209,6 +211,7 @@ pub fn get_app_state(state: State<AppState>) -> AppSnapshot {
         cat_lock: state.controller.is_cat_locked(),
         locale: cfg.locale,
         theme: cfg.theme,
+        theme_sound: cfg.theme_sound,
         persisted,
         persist_error,
         persist_error_kind,
@@ -509,6 +512,36 @@ pub fn set_locale(app: AppHandle, state: State<AppState>, locale: String) -> Res
     state.persist()?;
     crate::tray::refresh(&app);
     Ok(normalized.to_string())
+}
+
+/// Theme sound PoC: persist + publish to the audio atomics. The
+/// toggle is also the global mute; per-profile toggles and mic
+/// auto-mute are follow-ups (docs/THEME-AUDIO-POC.md).
+#[tauri::command]
+pub fn set_theme_sound(
+    state: State<AppState>,
+    enabled: bool,
+    theme_id: String,
+    volume: f32,
+) -> Result<crate::profiles::ThemeSound, String> {
+    let settings = crate::profiles::ThemeSound {
+        enabled,
+        theme_id,
+        volume,
+    }
+    .normalized();
+    state.config.lock().theme_sound = settings.clone();
+    state.bump_runtime_revision();
+    state.persist()?;
+    crate::audio::apply_settings(settings.enabled, &settings.theme_id, settings.volume);
+    Ok(settings)
+}
+
+/// Explicit preview from the settings drawer; plays the selected
+/// theme at the slider volume even while the toggle is off.
+#[tauri::command]
+pub fn preview_theme_sound(theme_id: String, volume: f32) {
+    crate::audio::preview(&theme_id, volume);
 }
 
 #[tauri::command]

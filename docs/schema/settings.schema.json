@@ -350,6 +350,16 @@
       "description": "Master switch for per-app automatic profile switching.",
       "type": "boolean"
     },
+    "themeSound": {
+      "description": "Theme sound PoC (ASMR themes). Default off; procedural key sounds, physical key-down only, no per-key timbre.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "themeId": { "type": "string", "enum": ["pebble", "brick"], "default": "pebble" },
+        "volume": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 }
+      }
+    },
     "customLayouts": {
       "items": {
         "$ref": "#/$defs/importedLayout"

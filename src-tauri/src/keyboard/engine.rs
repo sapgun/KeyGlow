@@ -39,6 +39,13 @@ pub enum UiPulse {
 pub struct EngineResult {
     pub decision: HookDecision,
     pub emergency: bool,
+    /// Theme sound PoC: true only for a physical first key-down that
+    /// took effect (forwarded, remapped, macro trigger, layer
+    /// switch). Repeats, injected input, macro output, disabled /
+    /// Cat-Locked keys, the macro cancel key, and the emergency
+    /// chord are never audible, so a blocked press cannot leak
+    /// through sound. The hook only try-pushes when this is set.
+    pub audible: bool,
     pub ui: Option<(KeyCode, UiPulse)>,
     /// S8: keys the caller must inject with `SendInput`, in order.
     /// Pure data — the engine never calls Win32 itself. Normally at most
@@ -478,6 +485,7 @@ impl FilterEngine {
         EngineResult {
             decision,
             emergency: false,
+            audible: false,
             ui: None,
             inject: vec![],
             remapped_source: None,
@@ -512,6 +520,7 @@ impl FilterEngine {
                     return EngineResult {
                         decision: HookDecision::Forward,
                         emergency: true,
+                        audible: false,
                         ui,
                         inject,
                         remapped_source: None,
@@ -531,6 +540,7 @@ impl FilterEngine {
                             return EngineResult {
                                 decision: HookDecision::Consume,
                                 emergency: false,
+                                audible: false,
                                 ui,
                                 inject,
                                 remapped_source: None,
@@ -568,6 +578,7 @@ impl FilterEngine {
                         return EngineResult {
                             decision: HookDecision::Consume,
                             emergency: false,
+                            audible: true,
                             ui,
                             inject,
                             remapped_source: None,
@@ -576,6 +587,7 @@ impl FilterEngine {
                     return EngineResult {
                         decision: HookDecision::Consume,
                         emergency: false,
+                        audible: false,
                         ui: None,
                         inject: vec![],
                         remapped_source: None,
@@ -604,6 +616,7 @@ impl FilterEngine {
                             return EngineResult {
                                 decision: HookDecision::Consume,
                                 emergency: false,
+                                audible: false,
                                 ui,
                                 inject: vec![],
                                 remapped_source: None,
@@ -614,6 +627,7 @@ impl FilterEngine {
                             return EngineResult {
                                 decision: HookDecision::Consume,
                                 emergency: false,
+                                audible: true,
                                 ui,
                                 inject,
                                 remapped_source: None,
@@ -644,6 +658,7 @@ impl FilterEngine {
                             return EngineResult {
                                 decision: HookDecision::Consume,
                                 emergency: false,
+                                audible: true,
                                 ui,
                                 inject,
                                 remapped_source: Some(key),
@@ -658,6 +673,7 @@ impl FilterEngine {
                         return EngineResult {
                             decision: HookDecision::Consume,
                             emergency: false,
+                            audible: false,
                             ui: None,
                             inject: vec![],
                             remapped_source: None,
@@ -671,6 +687,8 @@ impl FilterEngine {
                     EngineResult {
                         decision: HookDecision::Forward,
                         emergency: false,
+                        // Auto-repeat forwards but stays silent.
+                        audible: first,
                         ui,
                         inject: vec![],
                         remapped_source: None,
@@ -679,6 +697,7 @@ impl FilterEngine {
                     EngineResult {
                         decision: HookDecision::Consume,
                         emergency: false,
+                        audible: false,
                         ui,
                         inject: vec![],
                         remapped_source: None,
@@ -704,6 +723,7 @@ impl FilterEngine {
                     return EngineResult {
                         decision: HookDecision::Consume,
                         emergency: false,
+                        audible: false,
                         ui: Some((key, UiPulse::Up)),
                         inject,
                         remapped_source: None,
@@ -715,6 +735,7 @@ impl FilterEngine {
                     return EngineResult {
                         decision: HookDecision::Consume,
                         emergency: false,
+                        audible: false,
                         ui: Some((key, UiPulse::Up)),
                         inject: vec![],
                         remapped_source: None,
@@ -738,6 +759,7 @@ impl FilterEngine {
                     return EngineResult {
                         decision: HookDecision::Consume,
                         emergency: false,
+                        audible: false,
                         ui: Some((key, UiPulse::Up)),
                         inject,
                         remapped_source: None,
@@ -756,6 +778,7 @@ impl FilterEngine {
                 EngineResult {
                     decision,
                     emergency: false,
+                    audible: false,
                     ui: Some((key, UiPulse::Up)),
                     inject: vec![],
                     remapped_source: None,
@@ -821,6 +844,35 @@ mod tests {
 
     fn up(engine: &mut FilterEngine, key: KeyCode) -> EngineResult {
         engine.process(key, KeyPhase::Up, 0)
+    }
+
+    #[test]
+    fn audible_only_for_effective_physical_first_down() {
+        // Theme sound PoC: sound must never leak a blocked press.
+        let mut engine = FilterEngine::new();
+        assert!(down(&mut engine, KeyCode::KeyA).audible);
+        // Repeat and up are silent.
+        assert!(!engine.process(KeyCode::KeyA, KeyPhase::Repeat, 0).audible);
+        assert!(!up(&mut engine, KeyCode::KeyA).audible);
+        // Disabled key: silent.
+        engine.disable_key(KeyCode::KeyB);
+        assert!(!down(&mut engine, KeyCode::KeyB).audible);
+        up(&mut engine, KeyCode::KeyB);
+        // Cat Lock: silent.
+        engine.set_cat_lock(true);
+        assert!(!down(&mut engine, KeyCode::KeyC).audible);
+        up(&mut engine, KeyCode::KeyC);
+        engine.set_cat_lock(false);
+        // Injected input (macro output / SendInput): silent.
+        assert!(!engine
+            .process_event_injected(KeyCode::KeyD, false, true, 0)
+            .audible);
+        // Emergency chord completion: silent, but still fires.
+        down(&mut engine, KeyCode::ControlLeft);
+        down(&mut engine, KeyCode::ShiftLeft);
+        let chord = down(&mut engine, KeyCode::F12);
+        assert!(chord.emergency);
+        assert!(!chord.audible);
     }
 
     #[test]

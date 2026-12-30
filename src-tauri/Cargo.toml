@@ -47,6 +47,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_IO",
     "Win32_Security_Authorization",
     "Win32_System_RemoteDesktop",
+    # Theme sound PoC: WASAPI shared-mode render. windows-sys has no
+    # COM interfaces, so audio.rs declares the four vtable layouts;
+    # these features provide the constants and COM entry points.
+    "Win32_Media_Audio",
+    "Win32_System_Com",
 ] }
 
 [profile.release]

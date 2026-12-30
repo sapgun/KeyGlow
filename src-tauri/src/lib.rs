@@ -1,3 +1,4 @@
+mod audio;
 mod commands;
 mod control;
 mod i18n;
@@ -318,6 +319,8 @@ pub fn run() {
             set_start_with_windows,
             set_locale,
             set_theme,
+            set_theme_sound,
+            preview_theme_sound,
             show_main_window,
             get_profiles,
             select_profile,
@@ -362,6 +365,13 @@ pub fn run() {
             };
 
             let config = crate::profiles::load(&path);
+            // Theme sound PoC: publish persisted settings to the
+            // hook-visible atomics (default OFF holds no device).
+            audio::apply_settings(
+                config.theme_sound.enabled,
+                &config.theme_sound.theme_id,
+                config.theme_sound.volume,
+            );
             let backend = start_input_backend();
             if let Err(err) = backend.controller.set_emergency_shortcut(&config.emergency_shortcut) {
                 tracing::error!("configured emergency shortcut invalid ({err}); retaining default escape");
